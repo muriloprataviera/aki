@@ -2,6 +2,7 @@
 // Aki for GNOME: the shortcut (⇧Super+A by default) opens marking; marks go to Aki's
 // core (the `aki` command), which saves them and types them into your agent's Orca tab.
 
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -30,6 +31,12 @@ const TEST_IFACE = `<node><interface name="ai.useaki.Aki.Test">
   <method name="Leave"/>
   <method name="PointerClick"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
   <method name="Terminals"><arg type="s" direction="in"/></method>
+  <method name="OpenMenu"/>
+  <method name="PickAt"><arg type="d" direction="in"/><arg type="d" direction="in"/><arg type="s" direction="out"/></method>
+  <method name="RealMove"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
+  <method name="RealClick"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
+  <method name="RealType"><arg type="s" direction="in"/></method>
+  <method name="RealKey"><arg type="s" direction="in"/></method>
 </interface></node>`;
 
 export default class AkiExtension extends Extension {
@@ -44,8 +51,10 @@ export default class AkiExtension extends Extension {
             this._indicator = new Indicator(this, this._marking);
             Main.panel.addToStatusArea(this.uuid, this._indicator);
             this._sidebar = new Sidebar(this._aki, this._marking);
-            if (this._testHooks)
+            if (this._testHooks) {
                 this._testHooks.sidebar = this._sidebar;
+                this._testHooks.indicator = this._indicator;
+            }
         }).catch(e => logError(e, 'Aki'));
         this._aki.ensureServer();
         Main.wm.addKeybinding('mark', this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
@@ -126,6 +135,59 @@ class TestHooks {
 
     State() {
         return JSON.stringify(this._marking.state());
+    }
+
+    // A real pointer and keyboard (the seat's virtual devices): events go through
+    // GNOME's picking, focus and grabs, as a person's would.
+    _devices() {
+        if (!this._pointerDevice) {
+            const seat = Clutter.get_default_backend().get_default_seat();
+            this._pointerDevice = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+            this._keyboardDevice = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        }
+        return [this._pointerDevice, this._keyboardDevice];
+    }
+
+    OpenMenu() {
+        this.indicator?.menu.open();
+    }
+
+    PickAt(x, y) {
+        const actor = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
+        return `${actor?.constructor?.name ?? 'none'} ${actor?.name ?? ''} ${actor?.style_class ?? ''}`;
+    }
+
+    RealMove(x, y) {
+        const [pointer] = this._devices();
+        pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+    }
+
+    RealClick(x, y) {
+        const [pointer] = this._devices();
+        pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+        pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        pointer.notify_button(GLib.get_monotonic_time() + 1, Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+    }
+
+    _keyval(keyval, ctrl = false) {
+        const [, keyboard] = this._devices();
+        const t = GLib.get_monotonic_time();
+        if (ctrl)
+            keyboard.notify_keyval(t, Clutter.KEY_Control_L, Clutter.KeyState.PRESSED);
+        keyboard.notify_keyval(t + 1, keyval, Clutter.KeyState.PRESSED);
+        keyboard.notify_keyval(t + 2, keyval, Clutter.KeyState.RELEASED);
+        if (ctrl)
+            keyboard.notify_keyval(t + 3, Clutter.KEY_Control_L, Clutter.KeyState.RELEASED);
+    }
+
+    RealType(text) {
+        for (const ch of text)
+            this._keyval(Clutter.unicode_to_keysym(ch.codePointAt(0)));
+    }
+
+    RealKey(name) {
+        const keys = {Return: [Clutter.KEY_Return], CtrlReturn: [Clutter.KEY_Return, true], Escape: [Clutter.KEY_Escape], Tab: [Clutter.KEY_Tab]};
+        this._keyval(...keys[name]);
     }
 
     Sidebar() {

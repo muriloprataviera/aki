@@ -293,6 +293,10 @@ export class Sidebar {
                 const [x, y] = this._layout.ringCenter(i);
                 return [Math.round(this._root.x + x), Math.round(this._root.y + y)];
             }) : [],
+            cardButton: this._cardButton && this._card ? (() => {
+                const [x, y] = this._cardButton.get_transformed_position();
+                return [Math.round(x + this._cardButton.width / 2), Math.round(y + this._cardButton.height / 2)];
+            })() : null,
             orbs: this._layout ? [true, false].map(start => {
                 const [x, y] = this._layout.orbCenter(start, true);
                 return [Math.round(this._root.x + x), Math.round(this._root.y + y)];
@@ -343,8 +347,14 @@ export class Sidebar {
     }
 
     setTerminals(terminals) {
+        const drawn = ts => JSON.stringify(ts.map(t => [t.id, t.name, t.agent, t.state, t.pending, t.in_orca]));
+        const changed = drawn(terminals) !== drawn(this._terminals);
         this._terminals = terminals;
-        this._rebuild();
+        // (A new last message changes only the card: the rings keep turning.)
+        if (changed)
+            this._rebuild();
+        else if (this._hovered !== null && this._card)
+            this._showCard(this._hovered);
     }
 
     // MARK: Building
@@ -372,6 +382,8 @@ export class Sidebar {
                 this._root.add_child(empty);
                 empty.connect('notify::width', () => empty.set_position(Math.round(x - empty.width / 2), Math.round(y - empty.height / 2)));
             }
+            this._orbGroup = new St.Widget({layout_manager: new Clutter.FixedLayout()});
+            this._root.add_child(this._orbGroup);
             this._orbs();
         } else if (this._marking.queue.length) {
             // Folded with marks saved in the queue: their count on the pill.
@@ -430,7 +442,6 @@ export class Sidebar {
 
     _cell(t, i) {
         const L = this._layout;
-        const hovered = this._hovered === i;
         const pad = L.s(8);
         const size = Math.ceil(L.ring + 2 * pad);
         const [cx, cy] = L.ringCenter(i);
@@ -440,7 +451,7 @@ export class Sidebar {
         const ring = area(size, size, cr => {
             const c = size / 2, r = L.ring / 2;
             const track = L.s(M.trackStroke), progress = L.s(M.progressStroke);
-            if (hovered) {
+            if (this._hovered === i) {
                 cr.arc(c, c, r + L.s(6), 0, 2 * Math.PI);
                 source(cr, PAPER, 0.10);
                 cr.fill();
@@ -466,8 +477,9 @@ export class Sidebar {
         const working = t.state === 'working' || t.state === 'shell';
         const waiting = t.state === 'waiting';
         const listening = t.state === 'listening';
+        let motion = null;
         if (working || waiting || listening) {
-            const motion = area(size, size, cr => {
+            motion = area(size, size, cr => {
                 const c = size / 2, r = L.ring / 2, track = L.s(M.trackStroke), progress = L.s(M.progressStroke);
                 cr.setLineCap(Cairo.LineCap.ROUND);
                 if (working) {
@@ -493,11 +505,7 @@ export class Sidebar {
                 if (!reduceMotion())
                     motion.ease({opacity: Math.round(low * 255), duration: period / 2, mode: Clutter.AnimationMode.EASE_IN_OUT_SINE, repeatCount: -1, autoReverse: true});
             }
-            if (hovered)
-                motion.set_scale(1.08, 1.08);
         }
-        if (hovered)
-            ring.set_scale(1.08, 1.08);
 
         // Where it runs: Orca's icon, small, by the ring's foot.
         if (t.in_orca) {
@@ -531,7 +539,7 @@ export class Sidebar {
 
         // Its number (picks it while marking) and its name; what it's doing, in a word.
         const width = Math.round(L.s(M.ring + 22));
-        const name = new St.Label({style: `font-size: ${L.s(M.labelFont)}px; font-weight: 700; color: ${css(hovered ? PAPER : SECONDARY)}; text-align: center;`});
+        const name = new St.Label({style: nameStyle(L, false)});
         name.clutter_text.set_markup(`<b>${i + 1}</b> ${GLib.markup_escape_text(t.name, -1)}`);
         name.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         name.width = width;
@@ -542,7 +550,24 @@ export class Sidebar {
         labels.add_child(state);
         labels.set_position(Math.round(cx - width / 2), Math.round(L.labelTop(i)));
         this._root.add_child(labels);
-        return {ring, terminal: t};
+        return {ring, motion, name};
+    }
+
+    /** The pointer moved over the bar: only what shows it changes (rings keep turning). */
+    _refreshHover() {
+        const L = this._layout;
+        this._body.queue_repaint();
+        this._cells.forEach((cell, i) => {
+            const on = this._hovered === i;
+            cell.ring.queue_repaint();
+            for (const a of [cell.ring, cell.motion].filter(Boolean))
+                a.ease({scale_x: on ? 1.08 : 1, scale_y: on ? 1.08 : 1, duration: 150, mode: Clutter.AnimationMode.EASE_OUT_BACK});
+            cell.name.style = nameStyle(L, on);
+        });
+        this._orbGroup?.destroy();
+        this._orbGroup = new St.Widget({layout_manager: new Clutter.FixedLayout()});
+        this._root.add_child(this._orbGroup);
+        this._orbs();
     }
 
     /** At the card's start, "mark the screen"; at its far end, "keep open". */
@@ -567,7 +592,7 @@ export class Sidebar {
             orb.set_pivot_point(0.5, 0.5);
             if (lit)
                 orb.set_scale(1.18, 1.18);
-            this._root.add_child(orb);
+            this._orbGroup.add_child(orb);
             return orb;
         };
         if (this._cornerEnd === 0) {
@@ -632,7 +657,7 @@ export class Sidebar {
         this._hovered = cell;
         this._cornerEnd = end;
         this._orbHovered = orb;
-        this._rebuild();
+        this._refreshHover();
         if (cell !== null)
             this._showCard(cell);
         else
@@ -649,7 +674,7 @@ export class Sidebar {
         }
         if (this._orbHovered === 'keep') {
             this._kept = !this._kept;
-            this._rebuild();
+            this._refreshHover();
             return;
         }
         if (this._hovered !== null)
@@ -706,7 +731,7 @@ export class Sidebar {
                     this._cornerEnd = null;
                     this._orbHovered = null;
                     this._hideCard();
-                    this._rebuild();
+                    this._refreshHover();
                 } else {
                     this._expand(false);
                 }
@@ -725,6 +750,7 @@ export class Sidebar {
             GLib.source_remove(this._hideTimer);
             this._hideTimer = 0;
         }
+        const fade = this._cardFor !== t.id;
         this._hideCard();
         const look = AGENTS[t.agent] ?? AGENTS.claude;
         const L = this._layout;
@@ -835,11 +861,12 @@ export class Sidebar {
         };
         place();
         card.connect('notify::height', place);
-        card.opacity = 0;
+        card.opacity = fade ? 0 : 255;
         card.ease({opacity: 255, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
         this._card = card;
         this._tail = tail;
         this._cardFor = t.id;
+        this._cardButton = mark;
     }
 
     _hideCardSoon() {
@@ -862,6 +889,10 @@ export class Sidebar {
         this._tail = null;
         this._cardFor = null;
     }
+}
+
+function nameStyle(L, hovered) {
+    return `font-size: ${L.s(M.labelFont)}px; font-weight: 700; color: ${css(hovered ? PAPER : SECONDARY)}; text-align: center;`;
 }
 
 function hairline() {
