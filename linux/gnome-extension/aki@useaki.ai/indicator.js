@@ -15,6 +15,7 @@ class AkiIndicator extends PanelMenu.Button {
     _init(extension, marking) {
         super._init(0.5, 'Aki');
         this._marking = marking;
+        this._extension = extension;
         this.add_child(new St.Icon({
             gicon: Gio.icon_new_for_string(`${extension.path}/icons/aki-pin-symbolic.svg`),
             style_class: 'system-status-icon',
@@ -31,7 +32,8 @@ class AkiIndicator extends PanelMenu.Button {
         this.menu.removeAll();
         const mark = new PopupMenu.PopupMenuItem(_('Mark the screen'));
         mark.add_child(new St.Label({text: '⇧ Super A', style_class: 'aki-menu-keys', x_expand: true, x_align: Clutter.ActorAlign.END}));
-        mark.connect('activate', () => this._marking.open());
+        // The same way as the shortcut (the overview goes first).
+        mark.connect('activate', () => this._extension._open());
         this.menu.addMenuItem(mark);
         const queued = this._marking.queue.length;
         if (queued) {

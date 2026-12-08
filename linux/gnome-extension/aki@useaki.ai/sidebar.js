@@ -365,13 +365,20 @@ export class Sidebar {
         this._terminals = terminals;
         // (A new last message changes only the card: the rings keep turning.)
         if (changed) {
-            // The rings moved under a card: it shows the session now under the pointer, or goes.
-            const shown = this._cardFor;
+            // The rings moved: what's under the pointer is found again (a click goes to the
+            // ring you see there, and the card follows it).
+            this._hovered = null;
+            this._cornerEnd = null;
+            this._orbHovered = null;
+            this._hideCard();
             this._rebuild();
-            if (shown !== null && this._hovered !== null && this._terminals[this._hovered])
-                this._showCard(this._hovered);
-            else if (shown !== null)
-                this._hideCard();
+            if (this._expanded) {
+                const [x, y] = global.get_pointer();
+                if (inside({x: this._hit.x, y: this._hit.y, width: this._hit.width, height: this._hit.height}, x, y))
+                    this._pointer(x, y);
+                else
+                    this._refreshHover();
+            }
         } else if (this._hovered !== null && this._card) {
             this._showCard(this._hovered);
         }
