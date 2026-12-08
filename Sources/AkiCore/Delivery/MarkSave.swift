@@ -158,7 +158,10 @@ public enum MarkSave {
                 result.held.append(id)
                 continue
             }
-            guard OrcaDelivery.deliver(to: only(ids, of: terminal), aki: aki) else { continue }
+            // The request names exactly the marks read under the lock (the ones recorded
+            // as delivered below), whatever the session looked like before it.
+            let going = pending.filter { $0["session_id"]?.string == id && $0["delivered_at"]?.string == nil }
+            guard OrcaDelivery.deliver(to: with(going, of: terminal), aki: aki) else { continue }
             let now = ISO8601DateFormatter().string(from: Date())
             for mark in ids { _ = try? await store.update(mark, with: ["delivered_at": .string(now), "delivery_held": .null]) }
             result.reached.append(id)
@@ -176,6 +179,18 @@ public enum MarkSave {
         }
         guard !ready.isEmpty else { return [] }
         return await deliver(to: ready.sorted(), store: store, aki: aki, terminals: terminals).reached
+    }
+
+    /// The session with exactly these marks as its pending ones (oldest first by id,
+    /// newest first by comment, as the sessions' scan lists them).
+    static func with(_ marks: [Annotation], of terminal: AgentTerminal) -> AgentTerminal {
+        var t = terminal
+        let oldestFirst = marks.sorted { ($0["created_at"]?.string ?? "") < ($1["created_at"]?.string ?? "") }
+        t.pendingIDs = oldestFirst.map(\.id)
+        t.pendingComments = oldestFirst.reversed().map { $0["comment"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? "(no text)" }
+        t.pending = marks.count
+        t.undelivered = marks.count
+        return t
     }
 
     /// The session as its request should name it: only these marks (the ones going now),

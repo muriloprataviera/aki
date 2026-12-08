@@ -6,6 +6,9 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 let table = {};
+/** The server this extension started: kept across a screen lock (GNOME turns the
+ * extension off and on again), so turning it off for good still stops it. */
+let server = null;
 
 /** Aki's text in the language in use (from the core's tables; English when it has none). */
 export function _(english) {
@@ -15,7 +18,6 @@ export function _(english) {
 export class Aki {
     constructor(settings) {
         this._settings = settings;
-        this._server = null;
     }
 
     /** The `aki` command: AKI_BIN, the setting, ~/.local/bin/aki, then the PATH. */
@@ -78,20 +80,22 @@ export class Aki {
     /** Starts Aki's local server (agents read marks through it) unless one already answers. */
     async ensureServer() {
         const port = GLib.getenv('AKI_PORT') ?? '3850';
-        if (this._server || await portAnswers(Number(port)))
+        if (server || await portAnswers(Number(port)))
             return;
         const path = this.path;
         if (!path)
             return;
-        this._server = Gio.Subprocess.new([path, 'serve', '--port', port, '--with-parent'], Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
-        this._server.wait_async(null, () => {
-            this._server = null;
+        const started = Gio.Subprocess.new([path, 'serve', '--port', port, '--with-parent'], Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+        server = started;
+        started.wait_async(null, () => {
+            if (server === started)
+                server = null;
         });
     }
 
     stopServer() {
-        this._server?.force_exit();
-        this._server = null;
+        server?.force_exit();
+        server = null;
     }
 }
 
