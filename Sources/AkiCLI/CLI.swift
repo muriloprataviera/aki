@@ -219,6 +219,42 @@ public enum CLI {
             }
             print("\(entries.count) conversations in 7 days (\(String(format: "%.2f", Date().timeIntervalSince(started))) s)")
 
+        case "limits":
+            // For a shell that isn't Swift (Linux's GNOME extension): one ring per AI account, as
+            // the Mac's sidebar shows it by default (the week in big, today's pace under it).
+            // --watch: a line each time they change, looked at each minute, until the shell goes.
+            let parent = getppid()
+            var last = ""
+            repeat {
+                let claude = (UsageLimits.claude(from: ClaudeStatus.all()) ?? ClaudeAppUsage.read())?.current()
+                let codex = UsageLimits.codex()?.current()
+                var rings: [JSONValue] = []
+                for limits in [claude, codex].compactMap({ $0 }) {
+                    // The week, or the first share this AI reports (some plans have only a month).
+                    guard let (main, share) = [("week", limits.week), ("month", limits.month), ("5h", limits.fiveHour)]
+                        .first(where: { $0.1 != nil }).map({ ($0.0, $0.1!) }) else { continue }
+                    var ring: [String: JSONValue] = [
+                        "agent": .string(limits.agent.rawValue),
+                        "metric": .string(main),
+                        "percent": .number(Double(share.percent)),
+                        "band": .string(UsageLimits.band(share.percent)),
+                    ]
+                    if let week = limits.week, let pace = UsageLimits.pace(of: week) {
+                        ring["pace"] = .number(Double(pace))
+                        ring["pace_band"] = .string(UsageLimits.band(pace, pace: true))
+                    }
+                    rings.append(.object(ring))
+                }
+                let line = json(.array(rings))
+                if line != last {
+                    print(line)
+                    fflush(stdout)
+                    last = line
+                }
+                guard arguments.contains("--watch") else { return }
+                try? await Task.sleep(for: .seconds(60))
+            } while getppid() == parent
+
         case "usage":
             let ledger = TokenLedger()
             ledger.update()

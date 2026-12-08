@@ -36,6 +36,37 @@ public struct UsageLimits: Sendable, Equatable {
                            updated: updated)
     }
 
+    /// How far into today's share of the week: the week split in seven equal days from its
+    /// start, the allowance so far (n/7) and how much of it is used, in percent (can pass 100).
+    /// (The Mac's sidebar has the same sum in DayShare; this one is for a shell that isn't Swift.)
+    public static func pace(of week: ClaudeStatus.Limit, now: Date = Date()) -> Int? {
+        guard let resets = week.resets else { return nil }
+        let day: TimeInterval = 24 * 3600
+        let start = resets.addingTimeInterval(-7 * day)
+        let gone = min(max(now.timeIntervalSince(start), 0), 7 * day)
+        let index = min(6, Int(gone / day))
+        return Int(((Double(week.percent) / 100) / (Double(index + 1) / 7) * 100).rounded())
+    }
+
+    /// How full a share is, in the sidebar's bands: green under half, yellow to 70%, orange
+    /// to 90%, then red. The pace is fine up to 100% (on track for an even week): its own bands.
+    public static func band(_ percent: Int, pace: Bool = false) -> String {
+        if pace {
+            switch percent {
+            case ..<90: return "green"
+            case ...100: return "yellow"
+            case ...120: return "orange"
+            default: return "red"
+            }
+        }
+        switch percent {
+        case ..<50: return "green"
+        case ..<70: return "yellow"
+        case ..<90: return "orange"
+        default: return "red"
+        }
+    }
+
     /// Claude: what its status line last said (account-wide, any session).
     public static func claude(from statuses: [String: ClaudeStatus]) -> UsageLimits? {
         guard let latest = ClaudeStatus.latestLimits(in: statuses) else { return nil }

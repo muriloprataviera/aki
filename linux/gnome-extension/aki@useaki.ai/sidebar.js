@@ -25,6 +25,8 @@ const INK = [17, 17, 17];
 const RED = [255, 59, 31];
 const SECONDARY = [163, 158, 147];
 const LINE = [42, 42, 42];
+/** How full a limit is (the Mac's bands, after Codenotch's): green, yellow, orange, red. */
+const BANDS = {green: [0, 224, 122], yellow: [242, 230, 0], orange: [255, 140, 0], red: RED};
 
 const AGENTS = {
     claude: {outline: 'claude', working: [217, 119, 87], fill: [217, 119, 87], glyph: [255, 255, 255]},
@@ -234,6 +236,9 @@ export class Sidebar {
         this._aki = aki;
         this._marking = marking;
         this._terminals = [];
+        /** The AI accounts' limits, one ring each after the sessions (`aki limits --watch`). */
+        this._usage = [];
+        this._watchers = {};
         this._expanded = false;
         this._kept = false;
         this._hovered = null;
@@ -286,8 +291,9 @@ export class Sidebar {
 
     destroy() {
         this._stopped = true;
-        this._watcher?.force_exit();
-        this._watcher = null;
+        for (const watcher of Object.values(this._watchers))
+            watcher.force_exit();
+        this._watchers = {};
         if (this._foldTimer)
             GLib.source_remove(this._foldTimer);
         this._foldTimer = 0;
@@ -300,7 +306,7 @@ export class Sidebar {
     /** What a test can read of it. */
     state() {
         return {
-            expanded: this._expanded, hovered: this._hovered, terminals: this._terminals.map(t => ({id: t.id, name: t.name, state: t.state})),
+            expanded: this._expanded, opacity: this._root.opacity, usage: this._usage.length, hovered: this._hovered, terminals: this._terminals.map(t => ({id: t.id, name: t.name, state: t.state})),
             card: this._card ? this._cardFor : null, rect: [this._root.x, this._root.y, this._root.width, this._root.height],
             rings: this._layout ? this._terminals.map((_t, i) => {
                 const [x, y] = this._layout.ringCenter(i);
@@ -319,17 +325,27 @@ export class Sidebar {
 
     // MARK: Sessions
 
-    /** `aki terminals --watch`: one process for as long as the sidebar lives, one line per change. */
+    /**
+     * `aki terminals --watch` and `aki limits --watch`: one process each for as long as the
+     * sidebar lives, one line per change.
+     */
     _watch() {
+        this._follow('terminals', list => this.setTerminals(list));
+        this._follow('limits', list => this.setUsage(list));
+    }
+
+    _follow(what, take) {
         const path = this._aki.path;
         if (!path || this._stopped)
             return;
+        let watcher;
         try {
-            this._watcher = Gio.Subprocess.new([path, 'terminals', '--watch'], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+            watcher = Gio.Subprocess.new([path, what, '--watch'], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
         } catch (e) {
             return;
         }
-        const lines = new Gio.DataInputStream({base_stream: this._watcher.get_stdout_pipe(), close_base_stream: true});
+        this._watchers[what] = watcher;
+        const lines = new Gio.DataInputStream({base_stream: watcher.get_stdout_pipe(), close_base_stream: true});
         const next = () => {
             lines.read_line_async(GLib.PRIORITY_LOW, null, (stream, result) => {
                 let line = null;
@@ -340,23 +356,41 @@ export class Sidebar {
                 }
                 if (line === null) {
                     // Gone (Aki updated, or it crashed): started again in a moment.
-                    this._watcher = null;
+                    delete this._watchers[what];
                     if (!this._stopped)
                         GLib.timeout_add_seconds(GLib.PRIORITY_LOW, 5, () => {
-                            this._watch();
+                            this._follow(what, take);
                             return GLib.SOURCE_REMOVE;
                         });
                     return;
                 }
+                if (this._stopped)
+                    return;
                 try {
-                    this.setTerminals(JSON.parse(line));
+                    take(JSON.parse(line));
                 } catch (e) {
-                    logError(e, 'Aki: a line from aki terminals --watch');
+                    logError(e, `Aki: a line from aki ${what} --watch`);
                 }
                 next();
             });
         };
         next();
+    }
+
+    setUsage(usage) {
+        const drawn = list => JSON.stringify(list);
+        if (drawn(usage) === drawn(this._usage))
+            return;
+        // A ring more or less moves the others: the same as a session coming or going.
+        const moved = usage.length !== this._usage.length;
+        this._usage = usage;
+        if (moved) {
+            this._hovered = null;
+            this._hideCard();
+        }
+        this._rebuild();
+        if (!moved)
+            this._refreshHover();
     }
 
     setTerminals(terminals) {
@@ -403,7 +437,7 @@ export class Sidebar {
         const monitor = Main.layoutManager.primaryMonitor;
         if (!monitor)
             return;
-        const count = this._terminals.length;
+        const count = this._terminals.length + this._usage.length;
         this._layout = new Layout(count, SIZE * density(count));
         const L = this._layout;
         this._root.destroy_all_children();
@@ -416,6 +450,17 @@ export class Sidebar {
 
         if (this._expanded) {
             this._terminals.forEach((t, i) => this._cells.push(this._cell(t, i)));
+            const first = this._terminals.length;
+            this._usage.forEach((u, j) => this._cells.push(this._usageCell(u, first + j)));
+            // A hairline between the sessions and the limits rings.
+            if (first > 0 && this._usage.length) {
+                const along = (L.cellAlongCenter(first - 1) + L.cellAlongCenter(first)) / 2;
+                const [x, y] = L.point(along, M.bleed + L.depth / 2);
+                const line = new St.Widget({style: `background-color: ${css(PAPER, 0.18)}; border-radius: 1px;`});
+                line.set_size(Math.max(1, Math.round(L.s(1.5))), Math.round(L.s(26)));
+                line.set_position(Math.round(x - line.width / 2), Math.round(this._cells[first].ring.y + this._cells[first].ring.height / 2 - line.height / 2));
+                this._root.add_child(line);
+            }
             if (!count) {
                 const [x, y] = L.point(L.bodyStart + L.bodyLength / 2, M.bleed + L.depth / 2);
                 const empty = label(_('No agents running'), `font-size: ${Math.round(L.s(11))}px; font-weight: 600; color: ${css(SECONDARY)};`);
@@ -593,6 +638,55 @@ export class Sidebar {
         return {ring, motion, name};
     }
 
+    /** An AI account's limit: the share used as an arc in its band's colour, the AI's mark inside. */
+    _usageCell(u, i) {
+        const L = this._layout;
+        const pad = L.s(8);
+        const size = Math.ceil(L.ring + 2 * pad);
+        const [cx, cy] = L.ringCenter(i);
+        const share = Math.min(Math.max(u.percent ?? 0, 0), 100) / 100;
+        const ring = area(size, size, cr => {
+            const c = size / 2, r = L.ring / 2;
+            const track = L.s(M.trackStroke), progress = L.s(M.progressStroke);
+            if (this._hovered === i) {
+                cr.arc(c, c, r + L.s(6), 0, 2 * Math.PI);
+                source(cr, PAPER, 0.10);
+                cr.fill();
+            }
+            cr.setLineWidth(track);
+            cr.arc(c, c, r - track / 2, 0, 2 * Math.PI);
+            source(cr, PAPER, 0.19);
+            cr.stroke();
+            if (share > 0) {
+                cr.setLineCap(Cairo.LineCap.ROUND);
+                cr.setLineWidth(progress);
+                cr.arc(c, c, r - track / 2, -Math.PI / 2, -Math.PI / 2 + share * 2 * Math.PI);
+                source(cr, BANDS[u.band] ?? BANDS.green);
+                cr.stroke();
+            }
+            drawGlyph(cr, u.agent, c, c, L.s(M.glyph) * 0.85, PAPER, 0.85);
+        });
+        ring.set_position(Math.round(cx - size / 2), Math.round(cy - size / 2));
+        ring.set_pivot_point(0.5, 0.5);
+        this._root.add_child(ring);
+
+        // In big, the share in its colour; under it, today's pace ("RITMO 35%").
+        const width = Math.round(L.s(M.ring + 22));
+        const big = label(`${u.percent}%`,
+            `font-size: ${L.s(M.labelFont + 1)}px; font-weight: 900; text-align: center; color: ${css(BANDS[u.band] ?? BANDS.green)};`, width);
+        const small = u.pace !== undefined
+            ? label(`${_('pace').toUpperCase()} ${u.pace}%`,
+                `font-size: ${L.s(7.5)}px; font-weight: 700; letter-spacing: ${L.s(0.4)}px; text-align: center; color: ${css(BANDS[u.pace_band] ?? SECONDARY)};`, width)
+            : label(_(u.metric === 'month' ? 'month' : 'week').toUpperCase(),
+                `font-size: ${L.s(7.5)}px; font-weight: 700; letter-spacing: ${L.s(0.4)}px; text-align: center; color: ${css(SECONDARY)};`, width);
+        const labels = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, width, style: `spacing: ${L.s(1)}px;`});
+        labels.add_child(big);
+        labels.add_child(small);
+        labels.set_position(Math.round(cx - width / 2), Math.round(L.labelTop(i)));
+        this._root.add_child(labels);
+        return {ring, motion: null, name: null};
+    }
+
     /** The pointer moved over the bar: only what shows it changes (rings keep turning). */
     _refreshHover() {
         const L = this._layout;
@@ -602,7 +696,8 @@ export class Sidebar {
             cell.ring.queue_repaint();
             for (const a of [cell.ring, cell.motion].filter(Boolean))
                 a.ease({scale_x: on ? 1.08 : 1, scale_y: on ? 1.08 : 1, duration: 150, mode: Clutter.AnimationMode.EASE_OUT_BACK});
-            cell.name.style = nameStyle(L, on);
+            if (cell.name)
+                cell.name.style = nameStyle(L, on);
         });
         this._orbGroup?.destroy();
         this._orbGroup = new St.Widget({layout_manager: new Clutter.FixedLayout()});
@@ -752,7 +847,9 @@ export class Sidebar {
             this._root.set_pivot_point(0.5, 1);
             this._root.set_scale(0.5, 0.3);
             this._root.opacity = 0;
-            this._root.ease({scale_x: 1, scale_y: 1, opacity: 255, duration: 220, mode: Clutter.AnimationMode.EASE_OUT_BACK});
+            this._root.ease({scale_x: 1, scale_y: 1, duration: 220, mode: Clutter.AnimationMode.EASE_OUT_BACK});
+            // (Its own curve: the spring's overshoot would carry the opacity past 255.)
+            this._root.ease({opacity: 255, duration: 160, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
         }
     }
 
