@@ -141,8 +141,11 @@ export class Marking {
         if (!this._terminals.length || !this._destination)
             return;
         for (const mark of this.queue) {
-            if (!this._terminals.some(t => t.id === mark.destination))
+            if (!this._terminals.some(t => t.id === mark.destination)) {
                 mark.destination = this._destination;
+                // Rescued: it keeps following your choice (Tab) until it's sent.
+                mark.rescued = true;
+            }
         }
     }
 
@@ -368,13 +371,15 @@ export class Marking {
         const current = this._editing?.destination ?? this._destination;
         const i = this._terminals.findIndex(t => t.id === current);
         const next = this._terminals[(i + step + this._terminals.length) % this._terminals.length].id;
-        const orphans = this.queue.filter(m => !this._terminals.some(t => t.id === m.destination));
+        const orphans = this.queue.filter(m => m.rescued || !this._terminals.some(t => t.id === m.destination));
         this._destination = next;
         if (this._editing)
             this._editing.destination = next;
         // (Marks queued for a session that closed follow the choice too.)
-        for (const mark of orphans)
+        for (const mark of orphans) {
             mark.destination = next;
+            mark.rescued = true;
+        }
         this._refresh();
     }
 
