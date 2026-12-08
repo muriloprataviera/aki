@@ -78,9 +78,11 @@ public final class HTTPServer: @unchecked Sendable {
                 if errno == EINTR { continue }
                 return  // stopped
             }
-            // A client that never finishes its request doesn't hold the connection forever.
+            // A client that never finishes its request, or stops reading the answer, doesn't
+            // hold the connection forever.
             var timeout = timeval(tv_sec: 10, tv_usec: 0)
             setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
             DispatchQueue.global().async { [weak self] in
                 guard let self else { close(client); return }
                 self.serve(client)
@@ -100,8 +102,11 @@ public final class HTTPServer: @unchecked Sendable {
                 let handler = self.handler
                 Task {
                     let response = await handler(request)
-                    Self.write(response.serialized(), to: client)
-                    close(client)
+                    // Written off Swift's own threads: a slow reader never holds them.
+                    DispatchQueue.global().async {
+                        Self.write(response.serialized(), to: client)
+                        close(client)
+                    }
                 }
                 return
             case .incomplete where count > 0:

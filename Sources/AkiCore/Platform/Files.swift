@@ -24,8 +24,11 @@ public enum Trash {
             ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".local/share")
         let trash = home.appending(path: "Trash")
         let files = trash.appending(path: "files"), info = trash.appending(path: "info")
-        try? FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
-        try? FileManager.default.createDirectory(at: info, withIntermediateDirectories: true)
+        // The user's alone, like the folders the files came from.
+        let own: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
+        for folder in [trash, files, info] {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: own)
+        }
         var name = url.lastPathComponent
         var n = 1
         while FileManager.default.fileExists(atPath: files.appending(path: name).path)
