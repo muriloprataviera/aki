@@ -39,11 +39,16 @@ const TEST_IFACE = `<node><interface name="ai.useaki.Aki.Test">
   <method name="RealKey"><arg type="s" direction="in"/></method>
 </interface></node>`;
 
+// Marks queued and not sent yet outlive a lock of the screen: GNOME turns extensions
+// off while it's locked and on again after, and the queue would go with them.
+let keptQueue = [];
+
 export default class AkiExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
         this._aki = new Aki(this._settings);
         this._marking = new Marking(this._aki, this._settings);
+        this._marking.queue.push(...keptQueue.splice(0));
         this._aki.loadTexts().then(() => {
             // Its menu in the language in use, once the texts are in.
             if (!this._marking)
@@ -75,7 +80,11 @@ export default class AkiExtension extends Extension {
         this._sidebar = null;
         this._testHooks = null;
         this._marking?.close();
-        this._aki?.stopServer();
+        keptQueue = this._marking?.queue.splice(0) ?? [];
+        // Locked, the agents keep working and reading their marks: the server stays (it
+        // goes with GNOME itself). Turned off for good, it goes now.
+        if (!Main.sessionMode.isLocked)
+            this._aki?.stopServer();
         this._test?.unexport();
         if (this._testName)
             Gio.bus_unown_name(this._testName);

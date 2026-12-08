@@ -682,7 +682,7 @@ check(await MarkSave.save([missingCrop], terminals: [shellTerminal], store: shel
 
 // Its agent asking you something: nothing typed (an Enter would answer it); held for later.
 let asking = AgentTerminal(id: "session-1", agent: .claude, name: "Checkout fix", worktree: "/work/shop", orcaHandle: "term_1", state: .waiting)
-let heldDelivery = await MarkSave.deliver(to: ["session-1"], store: shellStore, aki: "aki", terminals: [asking])
+let heldDelivery = await MarkSave.deliver(to: ["session-1"], store: shellStore, aki: "aki", terminals: [asking], home: shellHome)
 let heldMarks = await shellStore.list(.init(status: "pending")).annotations.filter { $0["session_id"]?.string == "session-1" }
 check(heldDelivery.reached.isEmpty && heldDelivery.held == ["session-1"]
         && !heldMarks.isEmpty && heldMarks.allSatisfy { $0["delivery_held"] == .bool(true) && $0["delivered_at"]?.string == nil },

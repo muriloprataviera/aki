@@ -140,12 +140,17 @@ public enum MarkSave {
     /// down as delivered (as the Mac app does). A session asking you something is held:
     /// its marks are flagged and go once it stops asking (`deliverHeld`).
     public static func deliver(to sessions: [String], store: AnnotationStore, aki: String,
-                               terminals known: [AgentTerminal]? = nil) async -> Delivery {
+                               terminals known: [AgentTerminal]? = nil, home: AkiHome = .default) async -> Delivery {
         let pending = await store.list(.init(status: "pending")).annotations
         let terminals = known ?? AgentSessions.terminals(pending: pending)
         var result = Delivery()
         for id in sessions {
             guard let terminal = terminals.first(where: { $0.id == id }) else { continue }
+            // One delivery per session at a time, across processes (the watcher's held
+            // marks and a new send can meet): the second sees the first's marks delivered.
+            guard let lock = SessionLock(id, home: home) else { continue }
+            defer { lock.release() }
+            let pending = await store.list(.init(status: "pending")).annotations
             let ids = pending.filter { $0["session_id"]?.string == id && $0["delivered_at"]?.string == nil }.map(\.id)
             guard !ids.isEmpty else { continue }
             if terminal.state == .waiting {
@@ -185,6 +190,29 @@ public enum MarkSave {
         t.pending = t.pendingIDs.count
         t.undelivered = t.pendingIDs.count
         return t
+    }
+}
+
+/// An exclusive lock on a file in ~/.aki, one per session, held while its marks are
+/// delivered (released when the process ends, whatever happens).
+final class SessionLock {
+    private let fd: Int32
+
+    init?(_ session: String, home: AkiHome) {
+        let folder = home.url.appending(path: "locks")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = session.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" }
+        fd = open(folder.appending(path: "deliver-\(String(name)).lock").path, O_CREAT | O_RDWR, 0o600)
+        guard fd >= 0 else { return nil }
+        guard flock(fd, LOCK_EX) == 0 else {
+            close(fd)
+            return nil
+        }
+    }
+
+    func release() {
+        flock(fd, LOCK_UN)
+        close(fd)
     }
 }
 
