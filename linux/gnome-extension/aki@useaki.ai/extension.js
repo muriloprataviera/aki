@@ -92,9 +92,17 @@ export default class AkiExtension extends Extension {
     }
 
     _open() {
-        if (Main.overview.visible)
+        const open = () => this._marking?.open().catch(e => Main.notify('Aki', String(e.message ?? e)));
+        // The overview goes first, all the way: its picture isn't what you mean to mark.
+        if (Main.overview.visible) {
+            const id = Main.overview.connect('hidden', () => {
+                Main.overview.disconnect(id);
+                open();
+            });
             Main.overview.hide();
-        this._marking.open().catch(e => Main.notify('Aki', String(e.message ?? e)));
+        } else {
+            open();
+        }
     }
 }
 

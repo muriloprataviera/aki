@@ -152,7 +152,9 @@ public enum MarkSave {
             defer { lock.release() }
             let pending = await store.list(.init(status: "pending")).annotations
             // Not delivered and not read yet (a mark the agent already read is never typed again).
-            let open = pending.filter { $0["session_id"]?.string == id && $0["delivered_at"]?.string == nil && $0["read_at"]?.string == nil }
+            // (Nor one whose typing broke off midway: it may be in the box already.)
+            let open = pending.filter { $0["session_id"]?.string == id && $0["delivered_at"]?.string == nil
+                && $0["read_at"]?.string == nil && $0["delivery_failed"] != .bool(true) }
             let ids = open.map(\.id)
             guard !ids.isEmpty else { continue }
             if terminal.state == .waiting {
@@ -171,7 +173,7 @@ public enum MarkSave {
                 continue
             case .failed:
                 // Some of it may be in the box already: not repeated by itself.
-                for mark in ids { _ = try? await store.update(mark, with: ["delivery_held": .null]) }
+                for mark in ids { _ = try? await store.update(mark, with: ["delivery_held": .null, "delivery_failed": .bool(true)]) }
                 continue
             }
             let now = ISO8601DateFormatter().string(from: Date())

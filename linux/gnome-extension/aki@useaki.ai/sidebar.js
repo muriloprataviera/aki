@@ -272,6 +272,12 @@ export class Sidebar {
                 return;
             this._markingSeen = seen;
             this._root.visible = this._hit.visible = !marking.busy;
+            if (marking.busy) {
+                // Its card too: nothing of the sidebar's in marking's picture.
+                this._hovered = null;
+                this._hideCard();
+                this._expand(false);
+            }
             this._rebuild();
         });
         this._watch();
@@ -763,7 +769,7 @@ export class Sidebar {
 
     _showCard(index) {
         const t = this._terminals[index];
-        if (!t)
+        if (!t || this._marking.busy)
             return;
         if (this._hideTimer) {
             GLib.source_remove(this._hideTimer);
