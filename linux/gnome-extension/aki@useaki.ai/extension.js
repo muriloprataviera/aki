@@ -44,9 +44,11 @@ export default class AkiExtension extends Extension {
         this._settings = this.getSettings();
         this._aki = new Aki(this._settings);
         this._marking = new Marking(this._aki, this._settings);
+        const marking = this._marking;
         this._aki.loadTexts().then(() => {
-            // Its menu in the language in use, once the texts are in.
-            if (!this._marking)
+            // Its menu in the language in use, once the texts are in (and only for this
+            // turning on: turned off and on again meanwhile, the newer one builds it).
+            if (this._marking !== marking)
                 return;
             this._indicator = new Indicator(this, this._marking);
             Main.panel.addToStatusArea(this.uuid, this._indicator);

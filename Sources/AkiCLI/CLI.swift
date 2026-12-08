@@ -318,9 +318,8 @@ private var selfCommand: String {
     #else
     let me = URL(filePath: CommandLine.arguments[0]).resolvingSymlinksInPath().path
     #endif
-    let folders = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":")
-        + ["\(FileManager.default.homeDirectoryForCurrentUser.path)/.local/bin", "/usr/local/bin", "/usr/bin"]
-    for folder in folders {
+    // Only the PATH: a bare `aki` that the terminal wouldn't find is no use.
+    for folder in (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":") {
         let candidate = URL(filePath: "\(folder)/aki")
         guard FileManager.default.isExecutableFile(atPath: candidate.path) else { continue }
         return candidate.resolvingSymlinksInPath().path == URL(filePath: me).resolvingSymlinksInPath().path ? "aki" : quoted(me)

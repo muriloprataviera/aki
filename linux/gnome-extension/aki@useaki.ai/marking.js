@@ -332,6 +332,15 @@ export class Marking {
         this._rubber.hide();
         const r = rectBetween(start, {x, y});
         const area = r.width >= DRAG || r.height >= DRAG;
+        // A drag straight across or down still covers something (a line has no picture).
+        if (area) {
+            for (const [pos, size] of [['x', 'width'], ['y', 'height']]) {
+                if (r[size] < 8) {
+                    r[pos] -= (8 - r[size]) / 2;
+                    r[size] = 8;
+                }
+            }
+        }
         this._editing = {
             kind: area ? 'area' : 'point',
             rect: area ? r : {x: x - 1, y: y - 1, width: 2, height: 2},
