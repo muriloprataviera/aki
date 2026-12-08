@@ -132,7 +132,18 @@ export class Marking {
             this._destination = this._terminals.find(t => t.id === last)?.id ?? this._terminals.find(t => t.in_orca)?.id ?? this._terminals[0]?.id ?? null;
         if (this._editing && !this._editing.destination)
             this._editing.destination = this._destination;
+        this._adoptOrphans();
         this._refresh();
+    }
+
+    /** Queued marks whose session closed go where you're sending now (Tab picks it). */
+    _adoptOrphans() {
+        if (!this._terminals.length || !this._destination)
+            return;
+        for (const mark of this.queue) {
+            if (!this._terminals.some(t => t.id === mark.destination))
+                mark.destination = this._destination;
+        }
     }
 
     _terminal(id) {
@@ -357,9 +368,13 @@ export class Marking {
         const current = this._editing?.destination ?? this._destination;
         const i = this._terminals.findIndex(t => t.id === current);
         const next = this._terminals[(i + step + this._terminals.length) % this._terminals.length].id;
+        const orphans = this.queue.filter(m => !this._terminals.some(t => t.id === m.destination));
         this._destination = next;
         if (this._editing)
             this._editing.destination = next;
+        // (Marks queued for a session that closed follow the choice too.)
+        for (const mark of orphans)
+            mark.destination = next;
         this._refresh();
     }
 
