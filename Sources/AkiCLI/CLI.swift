@@ -185,7 +185,7 @@ public enum CLI {
                     let terminals = AgentSessions.terminals(pending: pending)
                     // Marks held while their agent asked you something: they go once it stops.
                     if arguments.contains("--watch"), pending.contains(where: { $0["delivery_held"] == .bool(true) }) {
-                        _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: "aki")
+                        _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: selfCommand)
                     }
                     let line = json(.array(terminals.map(terminalJSON)))
                     if line != last {
@@ -262,7 +262,7 @@ public enum CLI {
             }
             var delivery = MarkSave.Delivery()
             if arguments.contains("--deliver"), !result.sessions.isEmpty {
-                delivery = await MarkSave.deliver(to: result.sessions, store: store, aki: "aki")
+                delivery = await MarkSave.deliver(to: result.sessions, store: store, aki: selfCommand)
             }
             print(json(.object([
                 "saved": .array(result.saved.map { .string($0) }), "failed": .array(result.failed.map { .number(Double($0)) }),
@@ -308,6 +308,28 @@ public enum CLI {
 
 extension String {
     func ifEmpty(_ fallback: String) -> String { isEmpty ? fallback : self }
+}
+
+/// How an agent's terminal calls this very command: `aki` when that's what its PATH
+/// finds, else this binary's own path (quoted), as the Mac app does.
+private var selfCommand: String {
+    #if os(Linux)
+    let me = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe")) ?? CommandLine.arguments[0]
+    #else
+    let me = URL(filePath: CommandLine.arguments[0]).resolvingSymlinksInPath().path
+    #endif
+    let folders = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":")
+        + ["\(FileManager.default.homeDirectoryForCurrentUser.path)/.local/bin", "/usr/local/bin", "/usr/bin"]
+    for folder in folders {
+        let candidate = URL(filePath: "\(folder)/aki")
+        guard FileManager.default.isExecutableFile(atPath: candidate.path) else { continue }
+        return candidate.resolvingSymlinksInPath().path == URL(filePath: me).resolvingSymlinksInPath().path ? "aki" : quoted(me)
+    }
+    return quoted(me)
+}
+
+private func quoted(_ path: String) -> String {
+    "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
 }
 
 /// A session as a shell draws it: its ring, its label and its card.

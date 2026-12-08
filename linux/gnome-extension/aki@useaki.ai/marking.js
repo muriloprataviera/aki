@@ -418,8 +418,12 @@ export class Marking {
 
     /** The mark being written and the whole queue go to their sessions. */
     async sendAll() {
-        if (this._editing)
+        if (this._editing) {
             this._commit(false);
+            // Not committed (no session to send it to yet): it stays open, nothing goes.
+            if (this._editing)
+                return;
+        }
         const marks = this.queue.splice(0);
         this.close();
         if (!marks.length)
@@ -524,10 +528,19 @@ function windowsNow() {
     });
 }
 
+/** Aki's temporary folder: made fresh (private, a name no one can guess) once per
+ * GNOME session; the screen pictures and crops live there until the core moves them. */
+let tmpFolder = null;
+
+function privateFolder() {
+    if (!tmpFolder || !GLib.file_test(tmpFolder, GLib.FileTest.IS_DIR))
+        tmpFolder = GLib.dir_make_tmp('aki-XXXXXX');
+    return tmpFolder;
+}
+
 /** The whole screen now, as a PNG in Aki's temporary folder. */
 function captureScreen() {
-    const folder = GLib.build_filenamev([GLib.get_tmp_dir(), `aki-${GLib.get_user_name()}`]);
-    GLib.mkdir_with_parents(folder, 0o700);
+    const folder = privateFolder();
     const path = GLib.build_filenamev([folder, `screen-${Date.now()}.png`]);
     const stream = Gio.File.new_for_path(path).replace(null, false, Gio.FileCreateFlags.PRIVATE, null);
     const shot = new Shell.Screenshot();

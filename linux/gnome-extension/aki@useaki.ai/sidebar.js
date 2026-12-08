@@ -264,6 +264,8 @@ export class Sidebar {
         this._monitorsChanged = Main.layoutManager.connect('monitors-changed', () => this._rebuild());
         // Marking covers the screen: the sidebar steps aside, and its queue shows on the pill.
         marking.onChange(() => {
+            if (this._stopped)
+                return;
             this._root.visible = this._hit.visible = !marking.isOpen;
             this._rebuild();
         });
