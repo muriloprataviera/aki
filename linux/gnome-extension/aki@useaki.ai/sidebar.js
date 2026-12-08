@@ -374,7 +374,8 @@ export class Sidebar {
             this._hovered = hovered;
             this._refreshHover();
             const index = this._terminals.findIndex(t => t.id === shown);
-            if (shown !== null && index >= 0)
+            // (One already on its way out, the pointer gone from its ring, goes on going.)
+            if (shown !== null && index >= 0 && !this._hideTimer)
                 this._showCard(index);
         } else if (changed) {
             // The rings moved: what's under the pointer is found again (a click goes to the
