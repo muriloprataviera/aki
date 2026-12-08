@@ -9,6 +9,8 @@ let table = {};
 /** The server this extension started: kept across a screen lock (GNOME turns the
  * extension off and on again), so turning it off for good still stops it. */
 let server = null;
+/** Bumped when the extension stops: a start still looking at the port is called off. */
+let generation = 0;
 
 /** Aki's text in the language in use (from the core's tables; English when it has none). */
 export function _(english) {
@@ -80,7 +82,8 @@ export class Aki {
     /** Starts Aki's local server (agents read marks through it) unless one already answers. */
     async ensureServer() {
         const port = GLib.getenv('AKI_PORT') ?? '3850';
-        if (server || await portAnswers(Number(port)))
+        const mine = generation;
+        if (server || await portAnswers(Number(port)) || mine !== generation)
             return;
         const path = this.path;
         if (!path)
@@ -94,6 +97,7 @@ export class Aki {
     }
 
     stopServer() {
+        generation++;
         server?.force_exit();
         server = null;
     }

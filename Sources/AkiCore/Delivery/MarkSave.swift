@@ -151,7 +151,9 @@ public enum MarkSave {
             guard let lock = SessionLock(id, home: home) else { continue }
             defer { lock.release() }
             let pending = await store.list(.init(status: "pending")).annotations
-            let ids = pending.filter { $0["session_id"]?.string == id && $0["delivered_at"]?.string == nil }.map(\.id)
+            // Not delivered and not read yet (a mark the agent already read is never typed again).
+            let open = pending.filter { $0["session_id"]?.string == id && $0["delivered_at"]?.string == nil && $0["read_at"]?.string == nil }
+            let ids = open.map(\.id)
             guard !ids.isEmpty else { continue }
             if terminal.state == .waiting {
                 for mark in ids { _ = try? await store.update(mark, with: ["delivery_held": .bool(true)]) }
@@ -160,7 +162,7 @@ public enum MarkSave {
             }
             // The request names exactly the marks read under the lock (the ones recorded
             // as delivered below), whatever the session looked like before it.
-            let going = pending.filter { $0["session_id"]?.string == id && $0["delivered_at"]?.string == nil }
+            let going = open
             switch OrcaDelivery.attempt(to: with(going, of: terminal), aki: aki) {
             case .sent: break
             case .notFound:
@@ -186,7 +188,7 @@ public enum MarkSave {
         // History's send is the way.
         let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-30 * 60))
         let held = await store.list(.init(status: "pending")).annotations
-            .filter { $0["delivery_held"] == .bool(true) && $0["delivered_at"]?.string == nil
+            .filter { $0["delivery_held"] == .bool(true) && $0["delivered_at"]?.string == nil && $0["read_at"]?.string == nil
                 && ($0["created_at"]?.string ?? "") >= since }
         let ready = Set(held.compactMap { $0["session_id"]?.string }).filter { id in
             terminals.contains { $0.id == id && $0.state != .waiting }

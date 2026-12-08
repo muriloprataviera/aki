@@ -284,8 +284,14 @@ export class Marking {
 
     pressAt(x, y) {
         // A new mark while one is open: the open one goes to the queue if it has words.
-        if (this._editing)
+        if (this._editing) {
             this._commit(false);
+            // Not committed (no session to send it to yet): it stays, the click starts nothing.
+            if (this._editing) {
+                this._pressed = null;
+                return;
+            }
+        }
         this._pressed = {x, y};
         this._hover.hide();
         this._hoverLabel.hide();
@@ -321,6 +327,8 @@ export class Marking {
     releaseAt(x, y) {
         const start = this._pressed;
         this._pressed = null;
+        if (!start)
+            return;
         this._rubber.hide();
         const r = rectBetween(start, {x, y});
         const area = r.width >= DRAG || r.height >= DRAG;
