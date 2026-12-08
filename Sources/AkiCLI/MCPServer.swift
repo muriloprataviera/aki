@@ -3,7 +3,7 @@ import Foundation
 
 /// MCP over stdio (newline-delimited JSON-RPC). The agent starts `aki mcp` inside its
 /// own folder, so the server knows which worktree the agent is working in.
-struct MCPServer {
+public struct MCPServer {
     let client: AkiClient
     let worktree: String
     /// The agent session that started this server, so marks aimed at it arrive here.

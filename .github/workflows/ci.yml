@@ -37,3 +37,22 @@ jobs:
         run: swift build
       - name: Checks
         run: swift run AkiChecks
+
+  linux:
+    name: Build and checks (Linux)
+    # The shared core and the `aki` command build and pass their checks on Linux too.
+    runs-on: ubuntu-24.04
+    container: swift:6.1-noble
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tools the core calls (lsof, ps, git)
+        run: apt-get update -qq && apt-get install -y -qq lsof procps git >/dev/null
+      - name: Toolchain
+        run: swift --version
+      - name: Build
+        run: swift build
+      - name: Checks
+        run: swift run AkiChecks

@@ -261,13 +261,7 @@ public enum AgentSessions {
     static func workingDirectories(of pids: [Int32]) -> [Int32: String] {
         var result: [Int32: String] = [:]
         for pid in pids {
-            var info = proc_vnodepathinfo()
-            let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
-            guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { continue }
-            let path = withUnsafeBytes(of: info.pvi_cdir.vip_path) { raw in
-                String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
-            }
-            if !path.isEmpty { result[pid] = path }
+            if let path = Kernel.workingDirectory(of: pid) { result[pid] = path }
         }
         return result
     }
@@ -288,39 +282,11 @@ public enum AgentSessions {
     /// Read only Orca's terminal identity from this process's environment. The
     /// argv section is skipped: a prompt mentioning a handle is not an identity.
     public static func terminalHandle(inProcessArguments data: Data) -> String? {
-        guard data.count >= MemoryLayout<Int32>.size else { return nil }
-        let argc = data.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
-        guard argc >= 0, argc < 65536 else { return nil }
-        let bytes = Array(data)
-        var index = MemoryLayout<Int32>.size
-        func skipString() -> Bool {
-            while index < bytes.count, bytes[index] != 0 { index += 1 }
-            guard index < bytes.count else { return false }
-            index += 1
-            return true
-        }
-        guard skipString() else { return nil } // executable path
-        while index < bytes.count, bytes[index] == 0 { index += 1 }
-        for _ in 0..<argc { guard skipString() else { return nil } }
-        while index < bytes.count, bytes[index] != 0 {
-            let start = index
-            guard skipString() else { return nil }
-            let entry = String(decoding: bytes[start..<(index - 1)], as: UTF8.self)
-            if entry.hasPrefix("ORCA_TERMINAL_HANDLE=") {
-                let handle = String(entry.dropFirst("ORCA_TERMINAL_HANDLE=".count))
-                return handle.isEmpty ? nil : handle
-            }
-        }
-        return nil
+        Kernel.environment("ORCA_TERMINAL_HANDLE", inProcessArguments: data)
     }
 
     private static func terminalHandle(of pid: Int32) -> String? {
-        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
-        var size = 0
-        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0, size <= 4 * 1024 * 1024 else { return nil }
-        var bytes = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, 3, &bytes, &size, nil, 0) == 0 else { return nil }
-        return terminalHandle(inProcessArguments: Data(bytes.prefix(size)))
+        Kernel.environment("ORCA_TERMINAL_HANDLE", of: pid)
     }
 
     static func run(_ path: String, _ arguments: [String]) -> String {

@@ -1,5 +1,6 @@
+#if canImport(ApplicationServices)
 import ApplicationServices
-import CoreGraphics
+#endif
 import Foundation
 
 /// The desktop apps of the agents (Codex's and Claude's own apps): no terminal, so Aki
@@ -116,6 +117,7 @@ public enum DesktopApps {
             titlesLock.withLock { titles[app.pid] = title }
             return title
         }
+        #if canImport(ApplicationServices)
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         let generic = ["chatgpt", "codex", "claude", ""]
         if let title = windows.first(where: {
@@ -124,6 +126,7 @@ public enum DesktopApps {
         })?[kCGWindowName as String] as? String {
             return title.trimmingCharacters(in: .whitespaces)
         }
+        #endif
         // Neither shows now (its page is described only around a delivery): the last seen.
         return nil
     }
@@ -139,21 +142,28 @@ public enum DesktopApps {
     /// flag, Codex's by the second), or to stop. Only while delivering: described, the app
     /// rebuilds that at every word of an answer and slows the whole Mac down.
     public static func expose(_ pid: Int32, _ on: Bool) {
+        #if canImport(ApplicationServices)
         let app = AXUIElementCreateApplication(pid)
         let value = on ? kCFBooleanTrue : kCFBooleanFalse
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, value!)
         AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, value!)
+        #endif
     }
 
     /// Versions up to 0.8.0-beta.4 left the apps described for good: undone once, when Aki starts.
     public static func concealAll() {
+        #if canImport(ApplicationServices)
         guard AXIsProcessTrusted() else { return }
+        #endif
         for app in running(in: AgentSessions.runningProcesses()) { expose(app.pid, false) }
     }
 
     /// The title of the page in the app's front window, when it shows (around a
     /// delivery). Never asks the app to show it.
     public static func pageTitle(_ pid: Int32) -> String? {
+        #if !canImport(ApplicationServices)
+        return nil
+        #else
         guard AXIsProcessTrusted() else { return nil }
         let app = AXUIElementCreateApplication(pid)
         func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -178,6 +188,7 @@ public enum DesktopApps {
             if let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement] { queue.append(contentsOf: children) }
         }
         return nil
+        #endif
     }
 
     /// The app is answering: its processes (the page's renderer above all) busy, from the

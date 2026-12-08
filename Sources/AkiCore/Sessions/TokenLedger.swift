@@ -345,7 +345,7 @@ public final class TokenLedger: @unchecked Sendable {
     }
 
     static func logs(in root: URL, since: Date, exts: Set<String>) -> [URL] {
-        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .fileIdentifierKey]
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, FileIdentity.key]
         guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])
         else { return [] }
         var found: [URL] = []
@@ -361,8 +361,8 @@ public final class TokenLedger: @unchecked Sendable {
         let path = url.path
         // Nothing appended since the last pass (most logs, most passes): its size, read with the
         // folder's listing, says so without asking the disk again.
-        if let known = state.cursors[path], let values = try? url.resourceValues(forKeys: [.fileSizeKey, .fileIdentifierKey]),
-           values.fileSize == known.offset, values.fileIdentifier.map({ Int($0) }) == known.inode { return false }
+        if let known = state.cursors[path], let values = try? url.resourceValues(forKeys: [.fileSizeKey, FileIdentity.key]),
+           values.fileSize == known.offset, FileIdentity.of(values, at: url) == known.inode { return false }
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: path) else { return false }
         let size = (attributes[.size] as? Int) ?? 0
         let inode = (attributes[.systemFileNumber] as? Int) ?? 0
@@ -615,7 +615,8 @@ public final class TokenLedger: @unchecked Sendable {
     static func has(_ line: Data.SubSequence, _ needle: Data) -> Bool {
         line.withUnsafeBytes { hay in
             needle.withUnsafeBytes { n in
-                memmem(hay.baseAddress, hay.count, n.baseAddress, n.count) != nil
+                guard let hayBase = hay.baseAddress, let needleBase = n.baseAddress else { return n.count == 0 }
+                return memmem(hayBase, hay.count, needleBase, n.count) != nil
             }
         }
     }

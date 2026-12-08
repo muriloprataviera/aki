@@ -1,5 +1,8 @@
 import AkiCore
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 // Run with `swift run AkiChecks`. Exits 1 if any check fails.
 
@@ -168,7 +171,7 @@ check(
     "oversized body → 413")
 
 let lsof = Process()
-lsof.executableURL = URL(filePath: "/usr/sbin/lsof")
+lsof.executableURL = URL(filePath: Kernel.lsof)
 lsof.arguments = ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN"]
 let pipe = Pipe()
 lsof.standardOutput = pipe
@@ -459,9 +462,15 @@ if ProcessInfo.processInfo.environment["AKI_BACKFILL_BENCH"] == "1" {
     let firstPass = Date().timeIntervalSince(started)
     bench.backfill()
     var usage = rusage()
+    #if os(macOS)
     getrusage(RUSAGE_SELF, &usage)
+    let peakMB = usage.ru_maxrss / 1_048_576  // bytes on macOS
+    #else
+    getrusage(RUSAGE_SELF.rawValue, &usage)
+    let peakMB = usage.ru_maxrss / 1024  // kilobytes on Linux
+    #endif
     print(String(format: "  bench: first pass %.1f s, backfill %.1f s, peak %d MB, codex days %d",
-                 firstPass, Date().timeIntervalSince(started) - firstPass, usage.ru_maxrss / 1_048_576, bench.daily(agent: "codex").count))
+                 firstPass, Date().timeIntervalSince(started) - firstPass, peakMB, bench.daily(agent: "codex").count))
     try? FileManager.default.removeItem(at: benchHome)
 }
 
@@ -494,12 +503,20 @@ for name in [oldName, "Captura de Tela 2026-01-02 às 09.10.11.png", "inside/截
 }
 let marked = shots.appending(path: "foto.png")
 FileManager.default.createFile(atPath: marked.path, contents: Data(repeating: 1, count: 500))
+#if os(macOS)
 _ = "1".withCString { setxattr(marked.path, "com.apple.metadata:kMDItemIsScreenCapture", $0, 1, 0, 0) }
+let markedByMacOS = 1
+#else
+// No macOS mark elsewhere; and the Trash used below is this folder's, not the user's.
+let markedByMacOS = 0
+setenv("XDG_DATA_HOME", shots.appending(path: "data").path, 1)
+#endif
 let old = shots.appending(path: oldName)
-try? FileManager.default.setAttributes([.creationDate: Date().addingTimeInterval(-40 * 24 * 3600)], ofItemAtPath: old.path)
+let fortyDaysAgo = Date().addingTimeInterval(-40 * 24 * 3600)
+try? FileManager.default.setAttributes([.creationDate: fortyDaysAgo, .modificationDate: fortyDaysAgo], ofItemAtPath: old.path)
 let found = Screenshots.scan([shots])
-check(found.files.count == 4, "screenshots found by name in any language and by macOS's mark (\(found.files.count))")
-check(found.bytes == 3500, "their size added up")
+check(found.files.count == 3 + markedByMacOS, "screenshots found by name in any language and by macOS's mark (\(found.files.count))")
+check(found.bytes == 3000 + 500 * Int64(markedByMacOS), "their size added up")
 check(found.older(than: 30).map(\.url.lastPathComponent) == [old.lastPathComponent], "only the old one is old")
 let oldOnes = found.older(than: 30)
 check(Screenshots.trash(oldOnes).count == 1 && !FileManager.default.fileExists(atPath: old.path), "the old one goes to the Trash")

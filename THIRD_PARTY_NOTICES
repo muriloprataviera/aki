@@ -83,3 +83,16 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
 ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+---------------------------------------------------------------------------
+
+Built into Aki on Linux only (linked, not adapted), under the Apache License 2.0
+(https://www.apache.org/licenses/LICENSE-2.0):
+
+swift-crypto: CryptoKit's API where macOS's CryptoKit isn't there
+Copyright (c) Apple Inc. and the SwiftCrypto project authors
+https://github.com/apple/swift-crypto
+
+swift-asn1 (used by swift-crypto)
+Copyright (c) Apple Inc. and the SwiftASN1 project authors
+https://github.com/apple/swift-asn1

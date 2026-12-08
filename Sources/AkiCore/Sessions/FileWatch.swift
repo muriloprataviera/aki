@@ -1,5 +1,6 @@
-import CoreServices
 import Foundation
+#if canImport(CoreServices)
+import CoreServices
 
 /// The files that changed under some folders, as macOS tells them (FSEvents): nothing runs
 /// while nothing is written, and a pass reads only what changed instead of walking
@@ -73,3 +74,12 @@ public final class FileWatch: @unchecked Sendable {
         lock.withLock { rescan = true }
     }
 }
+#else
+/// Where there are no FSEvents (Linux, for now): no watch, so every pass takes a full look.
+public final class FileWatch: @unchecked Sendable {
+    public let folders: [String] = []
+    public init?(folders: [URL], latency: TimeInterval = 2) { return nil }
+    public func take() -> Set<String>? { nil }
+    public func distrust() {}
+}
+#endif
