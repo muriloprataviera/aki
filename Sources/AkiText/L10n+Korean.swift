@@ -44,6 +44,7 @@ extension L10n {
         "week": "주",
         "to do": "할 일",
         "now": "방금",
+        "Couldn't save the picture. Try again.": "이미지를 저장하지 못했어요. 다시 시도해 주세요.",
         "destination": "대상",
         "Find a session": "세션 찾기",
         "No session with that name": "그 이름의 세션이 없습니다",

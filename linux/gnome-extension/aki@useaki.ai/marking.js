@@ -21,7 +21,7 @@ const DRAG = 4;
 /** A session's steady colour (FNV-1a of its id, as on the Mac when it has no number). */
 export function hueOf(id) {
     if (!id)
-        return 'rgba(255,255,255,0.6)';
+        return '#A39E93';  // (a plain colour: Pango's markup takes no rgba())
     let hash = 0xcbf29ce484222325n;
     for (const byte of new TextEncoder().encode(id))
         hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
@@ -56,6 +56,11 @@ export class Marking {
         return this._overlay !== null;
     }
 
+    /** Open, or taking its picture to open: Aki's own things step out of the picture. */
+    get busy() {
+        return this.isOpen || Boolean(this._opening);
+    }
+
     /** What a test (or a shell's D-Bus caller) can read of the state. */
     state() {
         return {
@@ -86,6 +91,7 @@ export class Marking {
             this._settings.set_string('last-destination', destination);
         }
         this._opening = true;
+        this._changed();
         const ticket = this._ticket = (this._ticket ?? 0) + 1;
         try {
             // The screen as it is now, before anything of Aki's covers it: crops come from it.
@@ -101,6 +107,8 @@ export class Marking {
             this._loadTerminals();
         } finally {
             this._opening = false;
+            if (!this.isOpen)
+                this._changed();
         }
     }
 
@@ -166,6 +174,13 @@ export class Marking {
             style_class: 'aki-overlay',
         });
         this._marks = new St.Widget({x: 0, y: 0, width: global.stage.width, height: global.stage.height});
+        // The screen as it was when marking opened, held still under the marks: what you
+        // mark is what the crop shows (as the Mac's "freeze the screen").
+        const frozen = new St.Widget({
+            x: 0, y: 0, width: global.stage.width, height: global.stage.height,
+            style: `background-image: url("file://${this._grab.path}"); background-size: ${global.stage.width}px ${global.stage.height}px;`,
+        });
+        this._overlay.add_child(frozen);
         this._hover = new St.Widget({style_class: 'aki-hover', visible: false});
         this._hoverLabel = new St.Label({style_class: 'aki-hover-label', visible: false});
         this._rubber = new St.Widget({style_class: 'aki-rubber', visible: false});
@@ -418,11 +433,17 @@ export class Marking {
             Main.notify('Aki', _('No agents running'));
             return;
         }
+        // Its picture first: one that can't be written keeps the mark open (never sent without it).
+        const crop = cropMark(this._grab, mark);
+        if (this._grab && !crop) {
+            Main.notify('Aki', _("Couldn't save the picture. Try again."));
+            return;
+        }
         mark.comment = this._entry?.get_text().trim() ?? '';
         this._editing = null;
         this._hideCard();
         if (mark.destination) {
-            mark.crop = cropMark(this._grab, mark);
+            mark.crop = crop;
             mark.app = this._windows.find(w => {
                 const cx = mark.rect.x + mark.rect.width / 2, cy = mark.rect.y + mark.rect.height / 2;
                 return cx >= w.x && cy >= w.y && cx < w.x + w.width && cy < w.y + w.height;

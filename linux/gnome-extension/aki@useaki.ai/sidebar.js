@@ -266,7 +266,12 @@ export class Sidebar {
         marking.onChange(() => {
             if (this._stopped)
                 return;
-            this._root.visible = this._hit.visible = !marking.isOpen;
+            // Only what the bar shows of marking: whether it's on, and the queue's count.
+            const seen = `${marking.busy}|${marking.queue.length}`;
+            if (seen === this._markingSeen)
+                return;
+            this._markingSeen = seen;
+            this._root.visible = this._hit.visible = !marking.busy;
             this._rebuild();
         });
         this._watch();

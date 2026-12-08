@@ -44,6 +44,7 @@ extension L10n {
         "week": "本周",
         "to do": "待办",
         "now": "刚刚",
+        "Couldn't save the picture. Try again.": "无法保存图片，请重试。",
         "destination": "目标",
         "Find a session": "查找会话",
         "No session with that name": "没有这个名称的会话",

@@ -44,6 +44,7 @@ extension L10n {
         "week": "Woche",
         "to do": "offen",
         "now": "jetzt",
+        "Couldn't save the picture. Try again.": "Das Bild konnte nicht gespeichert werden. Versuch es noch einmal.",
         "destination": "Ziel",
         "Find a session": "Sitzung suchen",
         "No session with that name": "Keine Sitzung mit diesem Namen",

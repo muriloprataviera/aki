@@ -44,6 +44,7 @@ extension L10n {
         "week": "週",
         "to do": "件 未完了",
         "now": "たった今",
+        "Couldn't save the picture. Try again.": "画像を保存できませんでした。もう一度お試しください。",
         "destination": "送信先",
         "Find a session": "セッションを検索",
         "No session with that name": "その名前のセッションはありません",
