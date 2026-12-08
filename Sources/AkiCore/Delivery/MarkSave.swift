@@ -161,7 +161,11 @@ public enum MarkSave {
             // The request names exactly the marks read under the lock (the ones recorded
             // as delivered below), whatever the session looked like before it.
             let going = pending.filter { $0["session_id"]?.string == id && $0["delivered_at"]?.string == nil }
-            guard OrcaDelivery.deliver(to: with(going, of: terminal), aki: aki) else { continue }
+            guard OrcaDelivery.deliver(to: with(going, of: terminal), aki: aki) else {
+                // Orca didn't take it (no tab yet, a timeout): tried again with the held ones.
+                for mark in ids { _ = try? await store.update(mark, with: ["delivery_held": .bool(true)]) }
+                continue
+            }
             let now = ISO8601DateFormatter().string(from: Date())
             for mark in ids { _ = try? await store.update(mark, with: ["delivered_at": .string(now), "delivery_held": .null]) }
             result.reached.append(id)
@@ -172,8 +176,12 @@ public enum MarkSave {
     /// Held marks whose session has stopped asking: delivered now. (Called on each look
     /// at the sessions, by `aki terminals --watch`.)
     public static func deliverHeld(store: AnnotationStore, terminals: [AgentTerminal], aki: String) async -> [String] {
+        // Tried for half an hour at most (as the Mac waits for an answer); then the
+        // History's send is the way.
+        let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-30 * 60))
         let held = await store.list(.init(status: "pending")).annotations
-            .filter { $0["delivery_held"] == .bool(true) && $0["delivered_at"]?.string == nil }
+            .filter { $0["delivery_held"] == .bool(true) && $0["delivered_at"]?.string == nil
+                && ($0["created_at"]?.string ?? "") >= since }
         let ready = Set(held.compactMap { $0["session_id"]?.string }).filter { id in
             terminals.contains { $0.id == id && $0.state != .waiting }
         }

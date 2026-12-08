@@ -37,12 +37,16 @@ const STATES = {
     waiting: 'waiting for you', working: 'working', shell: 'running a command', listening: 'listening', idle: 'idle',
 };
 
+/** Marks committed and not sent yet: one queue for the whole GNOME session, so a send
+ * in flight or a screen lock (GNOME turns the extension off and on) never loses one. */
+const queue = [];
+
 export class Marking {
     constructor(aki, settings) {
         this._aki = aki;
         this._settings = settings;
         /** Marks committed (⏎) and not sent yet: they survive closing, until sent. */
-        this.queue = [];
+        this.queue = queue;
         this._overlay = null;
         this._terminals = [];
         this._listeners = [];
@@ -392,6 +396,11 @@ export class Marking {
         const mark = this._editing;
         if (!mark)
             return;
+        // No session to send it to yet (still loading, or none open): kept as it is.
+        if (!mark.destination) {
+            Main.notify('Aki', _('No agents running'));
+            return;
+        }
         mark.comment = this._entry?.get_text().trim() ?? '';
         this._editing = null;
         this._hideCard();
@@ -431,6 +440,9 @@ export class Marking {
             if (failed.length) {
                 this.queue.unshift(...failed);
                 Main.notify('Aki', _('This session closed. Choose another destination.'));
+            } else if ((this.lastResult.sessions ?? []).some(id => !(this.lastResult.delivered ?? []).includes(id) && !(this.lastResult.held ?? []).includes(id))) {
+                // Saved, not typed yet: Aki tries again in a moment.
+                Main.notify('Aki', `${_("Couldn't find its tab")}${names ? ` · ${names}` : ''}`);
             } else if (this.lastResult.held?.length) {
                 Main.notify('Aki', `${_("It's asking you something: answer it first")}${names ? ` · ${names}` : ''}`);
             } else {
