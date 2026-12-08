@@ -235,38 +235,7 @@ enum TerminalJump {
     /// `byCode`: always by the marks' codes (they're read by code from any session, even
     /// one Aki doesn't know yet), however many.
     static func deliveryPrompt(for terminal: AgentTerminal, byCode: Bool = false) -> String {
-        let aki = AkiCommand.invocation
-        let count = max(terminal.undelivered, terminal.pending, 1)
-        // In the commands, the id's whole random part (8, unique in practice); on screen
-        // the short code people read (its first 6).
-        let codes = terminal.pendingIDs.map { MarkFolder.folderName($0) }.filter { !$0.isEmpty }
-        // What they're about (newest first, as the sidebar lists them), each with its code.
-        let newestFirst = Array(terminal.pendingIDs.reversed())
-        let about = terminal.pendingComments.enumerated().prefix(3).map { i, comment -> String in
-            let code = i < newestFirst.count ? markCode(newestFirst[i]) : ""
-            guard comment != "(no text)" else { return code }
-            let line = comment.replacingOccurrences(of: "\n", with: " ")
-                .replacingOccurrences(of: "`", with: "'").trimmingCharacters(in: .whitespaces)
-            return (code.isEmpty ? "" : code + " ") + "“" + (line.count > 50 ? String(line.prefix(50)) + "…" : line) + "”"
-        }.filter { !$0.isEmpty }.joined(separator: " · ")
-        let marks = count == 1 ? "1 marca nova" : "\(count) marcas novas"
-        // Which session it was meant for, and where the marks came from: a wrong one
-        // shows at once, to you and to the agent.
-        let session = terminal.name.replacingOccurrences(of: "`", with: "'")
-        let places = terminal.pendingPlaces.prefix(2).joined(separator: ", ")
-        let head = "📍 Aki → \(session): \(marks)" + (places.isEmpty ? "" : " (de \(places))")
-            + (about.isEmpty ? "." : " — \(about).")
-        // By code (no "#" in the command: a shell takes it as a comment): works pasted
-        // into any terminal. Many marks: the session's list instead.
-        // Codes only for Aki's own marks; one from elsewhere (the extension, the API):
-        // the session's list, never a code that could name another mark.
-        guard !codes.isEmpty, codes.count <= 8 || byCode, terminal.pendingIDs.allSatisfy({ $0.hasPrefix("aki_") }) else {
-            return head + " Leia com `\(aki) list` (abra a foto só se o pedido for visual), resolva e feche com `\(aki) done <códigos>`."
-                + " Se não forem para esta sessão, avise antes de mexer."
-        }
-        let list = codes.joined(separator: " ")
-        return head + " Leia com `\(aki) show \(list)` (abra a foto só se o pedido for visual), resolva e feche com `\(aki) done \(list)`."
-            + " Se não forem para esta sessão, avise antes de mexer."
+        OrcaDelivery.prompt(for: terminal, aki: AkiCommand.invocation, byCode: byCode)
     }
 
     /// `pasted`: in an app's message box but not sent yet (pictures still uploading):
@@ -351,24 +320,7 @@ enum TerminalJump {
     }
 
     /// The text in the input box of a rendered agent screen, nil when it's empty.
-    static func draft(in lines: [String]) -> String? {
-        let prompts: [Character] = ["❯", "›", ">"]
-        // The last prompt line that sits right under a rule.
-        guard let start = lines.indices.last(where: { i in
-            let line = lines[i].trimmingCharacters(in: .whitespaces)
-            return i > 0 && line.first.map(prompts.contains) == true
-                && lines[i - 1].trimmingCharacters(in: .whitespaces).hasPrefix("─")
-        }) else { return nil }
-        var text = String(lines[start].trimmingCharacters(in: .whitespaces).dropFirst())
-        for line in lines[(start + 1)...] {
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("─") { break }
-            text += "\n" + line
-        }
-        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Claude Code's grey suggestion when the box is empty.
-        if typed.isEmpty || typed.hasPrefix("Try \"") { return nil }
-        return typed
-    }
+    static func draft(in lines: [String]) -> String? { OrcaDelivery.draft(in: lines) }
 
     /// Drops the status mark Claude Code puts before the title ("✳ ", "◑ ").
     static func normalized(_ title: String) -> String {

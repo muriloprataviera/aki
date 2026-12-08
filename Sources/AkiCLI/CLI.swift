@@ -1,4 +1,5 @@
 import AkiCore
+import AkiText
 import Foundation
 
 /// The `aki` command, the same on every system: each system's binary hands it its
@@ -172,6 +173,21 @@ public enum CLI {
                 for s in live { _ = Worktree.root(of: s.cwd) }
                 print("roots", clock.now - t0); t0 = clock.now
             }
+            if arguments.contains("--json") {
+                // For a shell that isn't Swift (Linux's GNOME extension): the sessions a mark can go to.
+                let pending = await AnnotationStore(directory: AkiHome.default.url).list(.init(status: "pending")).annotations
+                let list: [JSONValue] = AgentSessions.terminals(pending: pending).map { t in
+                    .object([
+                        "id": .string(t.id), "name": .string(t.name), "agent": .string(t.agent.rawValue),
+                        "agent_name": .string(t.agent.displayName), "state": .string(t.state.rawValue),
+                        "worktree": .string(t.worktree), "project": .string(URL(filePath: t.worktree).lastPathComponent),
+                        "pending": .number(Double(t.pending)), "in_orca": .bool(t.orcaHandle != nil),
+                        "last_used": t.lastUsed == .distantPast ? .null : .number(t.lastUsed.timeIntervalSince1970),
+                    ])
+                }
+                print(json(.array(list)))
+                return
+            }
             for t in AgentSessions.terminals() {
                 let message = (t.lastMessage ?? "").prefix(70)
                 print("\(t.agent.rawValue.padding(toLength: 6, withPad: " ", startingAt: 0)) \(t.state.rawValue.padding(toLength: 9, withPad: " ", startingAt: 0)) \(t.name.prefix(30).padding(toLength: 30, withPad: " ", startingAt: 0)) \(URL(filePath: t.worktree).lastPathComponent)  — \(message)")
@@ -217,6 +233,32 @@ public enum CLI {
                 }
             }
 
+        case "strings":
+            // Aki's texts in the language in use (or --lang xx), for a shell that isn't Swift.
+            let code = invocation.option("--lang") ?? L10n.code
+            let table = L10n.table(code: code).mapValues { JSONValue.string($0) }
+            print(json(.object(["lang": code.map { .string($0) } ?? "en", "table": .object(table)])))
+
+        case "mark-save":
+            // Marks from a shell that isn't Swift, as JSON on stdin (see MarkSave.Request);
+            // --deliver types them into their sessions' Orca tabs right away.
+            let input = FileHandle.standardInput.readDataToEndOfFile()
+            let requests: [MarkSave.Request]
+            do { requests = try JSONDecoder().decode([MarkSave.Request].self, from: input) } catch { fail("bad marks: \(error)") }
+            let store = AnnotationStore(directory: AkiHome.default.url)
+            var result = MarkSave.Result()
+            if !requests.isEmpty {
+                result = await MarkSave.save(requests, terminals: AgentSessions.terminals(), store: store)
+            }
+            var delivered: [String] = []
+            if arguments.contains("--deliver"), !result.sessions.isEmpty {
+                delivered = await MarkSave.deliver(to: result.sessions, store: store, aki: "aki")
+            }
+            print(json(.object([
+                "saved": .array(result.saved.map { .string($0) }), "failed": .array(result.failed.map { .number(Double($0)) }),
+                "sessions": .array(result.sessions.map { .string($0) }), "delivered": .array(delivered.map { .string($0) }),
+            ])))
+
         case "mcp":
             await MCPServer(client: makeClient(), worktree: currentWorktree, sessionId: currentSessionID).run()
 
@@ -237,7 +279,12 @@ public enum CLI {
             } catch {
                 fail("can't listen on port \(port): \(error)")
             }
-            while true { try await Task.sleep(for: .seconds(3600)) }
+            // Started by a shell (Linux's GNOME extension): gone with it, never left behind.
+            let parent = getppid()
+            while true {
+                try await Task.sleep(for: .seconds(arguments.contains("--with-parent") ? 2 : 3600))
+                if arguments.contains("--with-parent"), getppid() != parent { exit(0) }
+            }
 
         case "--version", "version":
             print(Aki.version)
@@ -250,4 +297,10 @@ public enum CLI {
 
 extension String {
     func ifEmpty(_ fallback: String) -> String { isEmpty ? fallback : self }
+}
+
+private func json(_ value: JSONValue) -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? "null"
 }

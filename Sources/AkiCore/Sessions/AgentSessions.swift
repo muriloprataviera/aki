@@ -597,3 +597,17 @@ extension AgentTerminal {
                       state: .idle, lastMessage: nil, pending: 0, pendingComments: [], updatedAt: nil)
     }
 }
+
+extension AgentSession.Agent {
+    /// The agent's name as people know it.
+    public var displayName: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .codex: "Codex"
+        case .gemini: "Gemini CLI"
+        case .grok: "Grok CLI"
+        case .opencode: "opencode"
+        case .cursor: "Cursor Agent"
+        }
+    }
+}

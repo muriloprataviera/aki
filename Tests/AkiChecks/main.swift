@@ -644,5 +644,54 @@ check(AgentTerminal.keptInSight(resting: night, shown: 0, minimum: 0).isEmpty, "
 try? FileManager.default.removeItem(at: claudeHistory)
 try? FileManager.default.removeItem(at: codexHistory)
 
+// MARK: Marks from a shell that isn't Swift (Linux's GNOME extension)
+
+// Saved as the Mac app saves them: its session, its crop in its own folder, a record.
+let shellHome = AkiHome(url: temp.appending(path: "shell-home"))
+let shellStore = AnnotationStore(directory: shellHome.url)
+let shellTerminal = AgentTerminal(id: "session-1", agent: .claude, name: "Checkout fix", worktree: "/work/shop",
+                                  orcaHandle: "term_1")
+let shellCrop = temp.appending(path: "crop-1.jpg")
+FileManager.default.createFile(atPath: shellCrop.path, contents: Data([0xFF, 0xD8, 0xFF]))
+let shellRequests = [
+    MarkSave.Request(comment: "button misaligned", kind: "point", number: 1,
+                     rect: .init(x: 519, y: 329, width: 2, height: 2, screen: 0),
+                     app: .init(name: "Firefox", id: "firefox.desktop", window: "Checkout — Shop"),
+                     url: nil, text: nil, crop: shellCrop.path, destination: "session-1"),
+    MarkSave.Request(comment: "gone", kind: "area", number: 2, rect: .init(x: 0, y: 0, width: 10, height: 10),
+                     app: nil, url: nil, text: nil, crop: nil, destination: "closed-session"),
+]
+let shellResult = await MarkSave.save(shellRequests, terminals: [shellTerminal], store: shellStore, home: shellHome)
+check(shellResult.saved.count == 1 && shellResult.failed == [1] && shellResult.sessions == ["session-1"],
+      "a mark for a closed session isn't saved, never sent elsewhere")
+let shellSaved = await shellStore.list(.init(status: "pending")).annotations.first
+check(shellSaved?["session_id"]?.string == "session-1" && shellSaved?["worktree"]?.string == "/work/shop"
+        && shellSaved?["agent"]?.string == "claude" && shellSaved?["session_name"]?.string == "Checkout fix"
+        && shellSaved?["source"]?.string == "linux" && shellSaved?["kind"]?.string == "point",
+      "a shell's mark has the Mac's fields: session, worktree, agent, name, kind")
+check(shellSaved?["app"]?.object?["name"]?.string == "Firefox" && shellSaved?["app"]?.object?["window"]?.string == "Checkout — Shop",
+      "and where it was marked")
+let savedCrop = shellSaved?["image_path"]?.string
+check(savedCrop.map { $0.hasPrefix(shellHome.url.path) && $0.hasSuffix("/crop.jpg") && FileManager.default.fileExists(atPath: $0) } == true
+        && !FileManager.default.fileExists(atPath: shellCrop.path),
+      "its crop moves into the mark's own folder")
+let missingCrop = MarkSave.Request(comment: "x", kind: "point", number: 3, rect: .init(x: 0, y: 0, width: 2, height: 2),
+                                   app: nil, url: nil, text: nil, crop: temp.appending(path: "nope.jpg").path, destination: "session-1")
+check(await MarkSave.save([missingCrop], terminals: [shellTerminal], store: shellStore, home: shellHome).failed == [0],
+      "a crop that can't be kept: the mark isn't saved without it")
+
+// The words typed into the session: the same on every system.
+let promptTerminal = AgentTerminal(id: "s", agent: .claude, name: "Shop", worktree: "/w",
+                                   pendingIDs: ["aki_1_abcdef12", "aki_2_12345678"], pendingComments: ["second", "first"],
+                                   pendingPlaces: ["Firefox"])
+let typed = OrcaDelivery.prompt(for: promptTerminal, aki: "aki")
+check(typed.hasPrefix("📍 Aki → Shop: 2 marcas novas (de Firefox) — #123456 “second” · #abcdef “first”.")
+        && typed.contains("`aki show abcdef12 12345678`") && typed.contains("`aki done abcdef12 12345678`") && !typed.contains("\n"),
+      "the request typed into the session: one line, its marks by code")
+check(OrcaDelivery.draft(in: ["────", "❯ fix the header", "────"]) == "fix the header"
+        && OrcaDelivery.draft(in: ["────", "❯ ", "────"]) == nil
+        && OrcaDelivery.draft(in: ["────", "❯ Try \"refactor\"", "────"]) == nil,
+      "a draft in the agent's box is seen; an empty box or its suggestion isn't")
+
 print(failures == 0 ? "\nall checks passed" : "\n\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)
