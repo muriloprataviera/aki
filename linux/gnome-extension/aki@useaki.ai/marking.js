@@ -82,9 +82,16 @@ export class Marking {
             this._settings.set_string('last-destination', destination);
         }
         this._opening = true;
+        const ticket = this._ticket = (this._ticket ?? 0) + 1;
         try {
             // The screen as it is now, before anything of Aki's covers it: crops come from it.
-            this._grab = await captureScreen();
+            const grab = await captureScreen();
+            // Closed meanwhile (Esc, or the extension turned off): nothing opens.
+            if (ticket !== this._ticket) {
+                GLib.unlink(grab.path);
+                return;
+            }
+            this._grab = grab;
             this._windows = windowsNow();
             this._build();
             this._loadTerminals();
@@ -94,6 +101,8 @@ export class Marking {
     }
 
     close() {
+        // An opening still taking its picture is called off.
+        this._ticket = (this._ticket ?? 0) + 1;
         if (!this._overlay)
             return;
         if (this._modal)
@@ -397,10 +406,16 @@ export class Marking {
             this.lastResult = await this._aki.saveMarks(requests);
             const reached = this.lastResult.delivered?.length ?? 0;
             const names = (this.lastResult.sessions ?? []).map(id => this._terminal(id)?.name).filter(Boolean).join(', ');
-            if (this.lastResult.failed?.length)
+            // Marks whose session closed weren't saved: back in the queue, never lost.
+            const failed = (this.lastResult.failed ?? []).map(i => marks[i]).filter(Boolean);
+            if (failed.length) {
+                this.queue.unshift(...failed);
                 Main.notify('Aki', _('This session closed. Choose another destination.'));
-            else
+            } else if (this.lastResult.held?.length) {
+                Main.notify('Aki', `${_("It's asking you something: answer it first")}${names ? ` · ${names}` : ''}`);
+            } else {
                 Main.notify('Aki', `${reached ? _('Sent to the terminal') : _('Marks sent')}${names ? ` · ${names}` : ''}`);
+            }
         } catch (e) {
             this.lastResult = {error: String(e.message ?? e)};
             // Not lost: back in the queue for the next try.

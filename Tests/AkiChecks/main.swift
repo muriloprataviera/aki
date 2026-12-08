@@ -680,6 +680,21 @@ let missingCrop = MarkSave.Request(comment: "x", kind: "point", number: 3, rect:
 check(await MarkSave.save([missingCrop], terminals: [shellTerminal], store: shellStore, home: shellHome).failed == [0],
       "a crop that can't be kept: the mark isn't saved without it")
 
+// Its agent asking you something: nothing typed (an Enter would answer it); held for later.
+let asking = AgentTerminal(id: "session-1", agent: .claude, name: "Checkout fix", worktree: "/work/shop", orcaHandle: "term_1", state: .waiting)
+let heldDelivery = await MarkSave.deliver(to: ["session-1"], store: shellStore, aki: "aki", terminals: [asking])
+let heldMarks = await shellStore.list(.init(status: "pending")).annotations.filter { $0["session_id"]?.string == "session-1" }
+check(heldDelivery.reached.isEmpty && heldDelivery.held == ["session-1"]
+        && !heldMarks.isEmpty && heldMarks.allSatisfy { $0["delivery_held"] == .bool(true) && $0["delivered_at"]?.string == nil },
+      "a session asking you something: its marks are held, not typed")
+
+// A request names only the marks going now, never those an earlier one brought.
+let twice = AgentTerminal(id: "s", agent: .claude, name: "Shop", worktree: "/w",
+                          pendingIDs: ["aki_1_aaaaaaaa", "aki_2_bbbbbbbb"], pendingComments: ["new one", "old one"])
+let onlyNew = OrcaDelivery.prompt(for: MarkSave.only(["aki_2_bbbbbbbb"], of: twice), aki: "aki")
+check(onlyNew.contains("1 marca nova") && onlyNew.contains("“new one”") && !onlyNew.contains("old one") && !onlyNew.contains("aaaaaaaa"),
+      "a second request names only its own marks")
+
 // The words typed into the session: the same on every system.
 let promptTerminal = AgentTerminal(id: "s", agent: .claude, name: "Shop", worktree: "/w",
                                    pendingIDs: ["aki_1_abcdef12", "aki_2_12345678"], pendingComments: ["second", "first"],

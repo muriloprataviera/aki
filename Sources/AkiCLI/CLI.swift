@@ -182,7 +182,12 @@ public enum CLI {
                 var last = ""
                 repeat {
                     let pending = await store.list(.init(status: "pending")).annotations
-                    let line = json(.array(AgentSessions.terminals(pending: pending).map(terminalJSON)))
+                    let terminals = AgentSessions.terminals(pending: pending)
+                    // Marks held while their agent asked you something: they go once it stops.
+                    if arguments.contains("--watch"), pending.contains(where: { $0["delivery_held"] == .bool(true) }) {
+                        _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: "aki")
+                    }
+                    let line = json(.array(terminals.map(terminalJSON)))
                     if line != last {
                         print(line)
                         fflush(stdout)
@@ -255,13 +260,14 @@ public enum CLI {
             if !requests.isEmpty {
                 result = await MarkSave.save(requests, terminals: AgentSessions.terminals(), store: store)
             }
-            var delivered: [String] = []
+            var delivery = MarkSave.Delivery()
             if arguments.contains("--deliver"), !result.sessions.isEmpty {
-                delivered = await MarkSave.deliver(to: result.sessions, store: store, aki: "aki")
+                delivery = await MarkSave.deliver(to: result.sessions, store: store, aki: "aki")
             }
             print(json(.object([
                 "saved": .array(result.saved.map { .string($0) }), "failed": .array(result.failed.map { .number(Double($0)) }),
-                "sessions": .array(result.sessions.map { .string($0) }), "delivered": .array(delivered.map { .string($0) }),
+                "sessions": .array(result.sessions.map { .string($0) }), "delivered": .array(delivery.reached.map { .string($0) }),
+                "held": .array(delivery.held.map { .string($0) }),
             ])))
 
         case "mcp":

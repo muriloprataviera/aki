@@ -351,10 +351,17 @@ export class Sidebar {
         const changed = drawn(terminals) !== drawn(this._terminals);
         this._terminals = terminals;
         // (A new last message changes only the card: the rings keep turning.)
-        if (changed)
+        if (changed) {
+            // The rings moved under a card: it shows the session now under the pointer, or goes.
+            const shown = this._cardFor;
             this._rebuild();
-        else if (this._hovered !== null && this._card)
+            if (shown !== null && this._hovered !== null && this._terminals[this._hovered])
+                this._showCard(this._hovered);
+            else if (shown !== null)
+                this._hideCard();
+        } else if (this._hovered !== null && this._card) {
             this._showCard(this._hovered);
+        }
     }
 
     // MARK: Building
@@ -684,10 +691,15 @@ export class Sidebar {
     /** A ring's click: marking opens with that session as the destination. */
     markFor(index) {
         const t = this._terminals[index];
-        if (!t)
-            return;
+        if (t)
+            this.markForId(t.id);
+    }
+
+    markForId(id) {
+        // Gone meanwhile: marking opens on the usual destination instead.
+        const known = this._terminals.some(t => t.id === id);
         this._fold();
-        this._marking.open(t.id).catch(e => Main.notify('Aki', String(e.message ?? e)));
+        this._marking.open(known ? id : null).catch(e => Main.notify('Aki', String(e.message ?? e)));
     }
 
     _expand(open) {
@@ -819,7 +831,8 @@ export class Sidebar {
 
         card.add_child(hairline());
         const mark = new St.Button({label: _('Mark the screen for this'), style_class: 'aki-session-action', x_expand: true, can_focus: false});
-        mark.connect('clicked', () => this.markFor(index));
+        // By the session's id, not its place: the rings may have moved since.
+        mark.connect('clicked', () => this.markForId(t.id));
         card.add_child(mark);
 
         card.connect('leave-event', () => {

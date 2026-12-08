@@ -116,6 +116,10 @@ public enum MarkSave {
                 result.saved.append(id)
                 if !result.sessions.contains(terminal.id) { result.sessions.append(terminal.id) }
             } else {
+                // Not saved: the crop goes back where the shell left it, for its next try.
+                if let crop = request.crop, let kept = fields["image_path"]?.string {
+                    try? FileManager.default.moveItem(at: URL(filePath: kept), to: URL(filePath: crop))
+                }
                 if let folder { try? FileManager.default.removeItem(at: folder) }
                 result.failed.append(index)
             }
@@ -123,21 +127,64 @@ public enum MarkSave {
         return result
     }
 
-    /// Types each session's new marks into its Orca tab and writes them down as delivered
-    /// (as the Mac app does). The sessions it reached.
-    public static func deliver(to sessions: [String], store: AnnotationStore, aki: String) async -> [String] {
+    /// Where a delivery got to: the sessions it reached, and those held because their
+    /// agent is asking you something (an Enter typed there would answer it).
+    public struct Delivery: Sendable, Equatable {
+        public var reached: [String] = []
+        public var held: [String] = []
+
+        public init() {}
+    }
+
+    /// Types each session's marks not delivered yet into its Orca tab and writes them
+    /// down as delivered (as the Mac app does). A session asking you something is held:
+    /// its marks are flagged and go once it stops asking (`deliverHeld`).
+    public static func deliver(to sessions: [String], store: AnnotationStore, aki: String,
+                               terminals known: [AgentTerminal]? = nil) async -> Delivery {
         let pending = await store.list(.init(status: "pending")).annotations
-        let terminals = AgentSessions.terminals(pending: pending)
-        var reached: [String] = []
+        let terminals = known ?? AgentSessions.terminals(pending: pending)
+        var result = Delivery()
         for id in sessions {
             guard let terminal = terminals.first(where: { $0.id == id }) else { continue }
             let ids = pending.filter { $0["session_id"]?.string == id && $0["delivered_at"]?.string == nil }.map(\.id)
-            guard !ids.isEmpty, OrcaDelivery.deliver(to: terminal, aki: aki) else { continue }
+            guard !ids.isEmpty else { continue }
+            if terminal.state == .waiting {
+                for mark in ids { _ = try? await store.update(mark, with: ["delivery_held": .bool(true)]) }
+                result.held.append(id)
+                continue
+            }
+            guard OrcaDelivery.deliver(to: only(ids, of: terminal), aki: aki) else { continue }
             let now = ISO8601DateFormatter().string(from: Date())
-            for mark in ids { _ = try? await store.update(mark, with: ["delivered_at": .string(now)]) }
-            reached.append(id)
+            for mark in ids { _ = try? await store.update(mark, with: ["delivered_at": .string(now), "delivery_held": .null]) }
+            result.reached.append(id)
         }
-        return reached
+        return result
+    }
+
+    /// Held marks whose session has stopped asking: delivered now. (Called on each look
+    /// at the sessions, by `aki terminals --watch`.)
+    public static func deliverHeld(store: AnnotationStore, terminals: [AgentTerminal], aki: String) async -> [String] {
+        let held = await store.list(.init(status: "pending")).annotations
+            .filter { $0["delivery_held"] == .bool(true) && $0["delivered_at"]?.string == nil }
+        let ready = Set(held.compactMap { $0["session_id"]?.string }).filter { id in
+            terminals.contains { $0.id == id && $0.state != .waiting }
+        }
+        guard !ready.isEmpty else { return [] }
+        return await deliver(to: ready.sorted(), store: store, aki: aki, terminals: terminals).reached
+    }
+
+    /// The session as its request should name it: only these marks (the ones going now),
+    /// never those an earlier request already brought.
+    public static func only(_ ids: [String], of terminal: AgentTerminal) -> AgentTerminal {
+        var t = terminal
+        let keep = Set(ids)
+        let newestFirst = Array(terminal.pendingIDs.reversed())
+        t.pendingComments = terminal.pendingComments.enumerated()
+            .filter { i, _ in i < newestFirst.count && keep.contains(newestFirst[i]) }.map(\.element)
+        t.pendingIDs = terminal.pendingIDs.filter(keep.contains)
+        t.pending = t.pendingIDs.count
+        t.undelivered = t.pendingIDs.count
+        return t
     }
 }
 
@@ -145,9 +192,9 @@ extension AgentTerminal {
     /// A session as a shell or a check names it (the rest as for a session just found).
     public init(id: String, agent: AgentSession.Agent, name: String, worktree: String, pid: Int32 = 0,
                 pendingIDs: [String] = [], pendingComments: [String] = [], pendingPlaces: [String] = [],
-                orcaHandle: String? = nil) {
+                orcaHandle: String? = nil, state: State = .idle) {
         self.init(id: id, agent: agent, pid: pid, name: name, named: true, worktree: worktree, branch: nil,
-                  state: .idle, lastMessage: nil, pending: pendingIDs.count, pendingComments: pendingComments,
+                  state: state, lastMessage: nil, pending: pendingIDs.count, pendingComments: pendingComments,
                   pendingIDs: pendingIDs, pendingPlaces: pendingPlaces, updatedAt: nil, orcaHandle: orcaHandle)
     }
 }
