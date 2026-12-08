@@ -178,7 +178,7 @@ export class Marking {
         // mark is what the crop shows (as the Mac's "freeze the screen").
         const frozen = new St.Widget({
             x: 0, y: 0, width: global.stage.width, height: global.stage.height,
-            style: `background-image: url("file://${this._grab.path}"); background-size: ${global.stage.width}px ${global.stage.height}px;`,
+            style: `background-image: url("file://${this._grab.path}"); background-size: contain;`,  // (fits the widget: CSS px would be scaled again on a HiDPI screen)
         });
         this._overlay.add_child(frozen);
         this._hover = new St.Widget({style_class: 'aki-hover', visible: false});
