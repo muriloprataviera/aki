@@ -362,9 +362,21 @@ export class Sidebar {
     setTerminals(terminals) {
         const drawn = ts => JSON.stringify(ts.map(t => [t.id, t.name, t.agent, t.state, t.pending, t.in_orca]));
         const changed = drawn(terminals) !== drawn(this._terminals);
+        const order = ts => ts.map(t => t.id).join('|');
+        const moved = order(terminals) !== order(this._terminals);
         this._terminals = terminals;
         // (A new last message changes only the card: the rings keep turning.)
-        if (changed) {
+        if (changed && !moved) {
+            // Same rings in the same places, a state or count changed: redrawn, and the
+            // card you're reading (or about to click) stays, updated.
+            const hovered = this._hovered, shown = this._cardFor;
+            this._rebuild();
+            this._hovered = hovered;
+            this._refreshHover();
+            const index = this._terminals.findIndex(t => t.id === shown);
+            if (shown !== null && index >= 0)
+                this._showCard(index);
+        } else if (changed) {
             // The rings moved: what's under the pointer is found again (a click goes to the
             // ring you see there, and the card follows it).
             this._hovered = null;
