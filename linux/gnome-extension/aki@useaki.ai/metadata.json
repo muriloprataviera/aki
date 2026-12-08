@@ -1,0 +1,9 @@
+{
+  "uuid": "aki@useaki.ai",
+  "name": "Aki",
+  "description": "Point at anything on screen and send it to your coding agent (Claude Code, Codex). Needs the aki command.",
+  "shell-version": ["48", "49", "50"],
+  "settings-schema": "org.gnome.shell.extensions.aki",
+  "url": "https://useaki.vercel.app",
+  "version": 1
+}
