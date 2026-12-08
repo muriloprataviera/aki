@@ -161,9 +161,15 @@ public enum MarkSave {
             // The request names exactly the marks read under the lock (the ones recorded
             // as delivered below), whatever the session looked like before it.
             let going = pending.filter { $0["session_id"]?.string == id && $0["delivered_at"]?.string == nil }
-            guard OrcaDelivery.deliver(to: with(going, of: terminal), aki: aki) else {
-                // Orca didn't take it (no tab yet, a timeout): tried again with the held ones.
+            switch OrcaDelivery.attempt(to: with(going, of: terminal), aki: aki) {
+            case .sent: break
+            case .notFound:
+                // Nothing typed (no Orca, no tab yet): tried again with the held ones.
                 for mark in ids { _ = try? await store.update(mark, with: ["delivery_held": .bool(true)]) }
+                continue
+            case .failed:
+                // Some of it may be in the box already: not repeated by itself.
+                for mark in ids { _ = try? await store.update(mark, with: ["delivery_held": .null]) }
                 continue
             }
             let now = ISO8601DateFormatter().string(from: Date())

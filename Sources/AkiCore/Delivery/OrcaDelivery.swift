@@ -96,8 +96,19 @@ public enum OrcaDelivery {
     /// written in its input box: ours goes after a blank line and both are sent together.
     /// False when the tab isn't found or Orca refuses.
     public static func deliver(to terminal: AgentTerminal, aki: String) -> Bool {
-        guard let cli, let handle = tab(for: terminal, cli: cli) else { return false }
-        let prompt = prompt(for: terminal, aki: aki)
+        attempt(to: terminal, aki: aki) == .sent
+    }
+
+    /// How a delivery went: `notFound` typed nothing (no Orca, no tab: safe to try again);
+    /// `failed` may have typed part of it (never repeated by itself: it would type twice).
+    public enum Outcome: Sendable, Equatable { case sent, notFound, failed }
+
+    public static func attempt(to terminal: AgentTerminal, aki: String) -> Outcome {
+        guard let cli, let handle = tab(for: terminal, cli: cli) else { return .notFound }
+        return type(prompt(for: terminal, aki: aki), into: handle, cli: cli) ? .sent : .failed
+    }
+
+    private static func type(_ prompt: String, into handle: String, cli: String) -> Bool {
         func send(_ arguments: [String]) -> Bool {
             Command.output(cli, ["terminal", "send", "--terminal", handle] + arguments + ["--json"], timeout: 5) != nil
         }
