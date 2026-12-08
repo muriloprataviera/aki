@@ -15,3 +15,6 @@ GNOME Shell extensions run inside GNOME Shell (GPL-2.0-or-later), so this shell
 is under the same terms. It only draws and gathers: everything else is the aki
 command (Aki's core), under Aki's own license (see LICENSE at the repository's
 root), which this extension runs as a separate program.
+
+Aki's name and its pin (icons/) are Aki's marks: they are not licensed under the GPL.
+The agents' marks in glyphs.js (Claude, OpenAI, Gemini, Grok, Cursor, opencode) belong to their makers: not licensed under the GPL either.

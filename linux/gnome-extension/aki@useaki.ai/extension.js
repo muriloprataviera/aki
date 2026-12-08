@@ -10,7 +10,9 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {Aki} from './aki.js';
+import {Indicator} from './indicator.js';
 import {Marking} from './marking.js';
+import {Sidebar} from './sidebar.js';
 
 // Only when the shell runs with AKI_SHELL_TEST=1 (a test shell, never yours): lets a
 // test drive marking without a mouse or a keyboard.
@@ -23,6 +25,11 @@ const TEST_IFACE = `<node><interface name="ai.useaki.Aki.Test">
   <method name="Key"><arg type="s" direction="in"/></method>
   <method name="State"><arg type="s" direction="out"/></method>
   <method name="Shot"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+  <method name="Sidebar"><arg type="s" direction="out"/></method>
+  <method name="Pointer"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
+  <method name="Leave"/>
+  <method name="PointerClick"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
+  <method name="Terminals"><arg type="s" direction="in"/></method>
 </interface></node>`;
 
 export default class AkiExtension extends Extension {
@@ -30,12 +37,22 @@ export default class AkiExtension extends Extension {
         this._settings = this.getSettings();
         this._aki = new Aki(this._settings);
         this._marking = new Marking(this._aki, this._settings);
-        this._aki.loadTexts();
+        this._aki.loadTexts().then(() => {
+            // Its menu in the language in use, once the texts are in.
+            if (!this._marking)
+                return;
+            this._indicator = new Indicator(this, this._marking);
+            Main.panel.addToStatusArea(this.uuid, this._indicator);
+            this._sidebar = new Sidebar(this._aki, this._marking);
+            if (this._testHooks)
+                this._testHooks.sidebar = this._sidebar;
+        }).catch(e => logError(e, 'Aki'));
         this._aki.ensureServer();
         Main.wm.addKeybinding('mark', this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this._open());
         if (GLib.getenv('AKI_SHELL_TEST') === '1') {
-            this._test = Gio.DBusExportedObject.wrapJSObject(TEST_IFACE, new TestHooks(this._marking));
+            this._testHooks = new TestHooks(this._marking);
+            this._test = Gio.DBusExportedObject.wrapJSObject(TEST_IFACE, this._testHooks);
             this._test.export(Gio.DBus.session, '/ai/useaki/Aki/Test');
             this._testName = Gio.bus_own_name(Gio.BusType.SESSION, 'ai.useaki.Aki.Test', 0, null, null, null);
         }
@@ -43,6 +60,11 @@ export default class AkiExtension extends Extension {
 
     disable() {
         Main.wm.removeKeybinding('mark');
+        this._indicator?.destroy();
+        this._indicator = null;
+        this._sidebar?.destroy();
+        this._sidebar = null;
+        this._testHooks = null;
         this._marking?.close();
         this._aki?.stopServer();
         this._test?.unexport();
@@ -104,6 +126,31 @@ class TestHooks {
 
     State() {
         return JSON.stringify(this._marking.state());
+    }
+
+    Sidebar() {
+        return JSON.stringify(this.sidebar?.state() ?? null);
+    }
+
+    /** The pointer at (x, y) on the sidebar, as if it moved there. */
+    Pointer(x, y) {
+        this.sidebar?._pointer(x, y);
+    }
+
+    Leave() {
+        this.sidebar?._expand(false);
+    }
+
+    PointerClick(x, y) {
+        this.sidebar?._pointer(x, y);
+        this.sidebar?._click(x, y);
+    }
+
+    /** Sessions given by the test (a JSON array, as `aki terminals --watch` prints them). */
+    Terminals(json) {
+        this.sidebar?._watcher?.force_exit();
+        this.sidebar._stopped = true;
+        this.sidebar?.setTerminals(JSON.parse(json));
     }
 
     ShotAsync([path], invocation) {

@@ -40,3 +40,17 @@
   padding: 1px 6px; font-size: 10.5px; font-weight: 700;
 }
 .aki-chip-label { color: rgba(243, 239, 230, 0.6); font-size: 11px; }
+
+.aki-menu-keys { color: rgba(255, 255, 255, 0.5); font-size: 11px; }
+
+/* The sidebar's session card (the Mac's TerminalCard). */
+.aki-session-card {
+  background-color: rgba(17, 17, 17, 0.96); border: 1px solid #2A2A2A; border-radius: 18.6px;
+  padding: 12px; spacing: 7.5px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.aki-session-title { color: #F3EFE6; font-size: 13.7px; font-weight: 600; }
+.aki-session-action {
+  color: #F3EFE6; background-color: rgba(243, 239, 230, 0.08); border-radius: 9px;
+  padding: 6px 10px; font-size: 10.5px; font-weight: 600;
+}
+.aki-session-action:hover { background-color: #FF3B1F; color: #FFFFFF; }

@@ -73,9 +73,14 @@ export class Marking {
             callback(this.state());
     }
 
-    async open() {
+    /** Marking opens; `destination`: a session chosen beforehand (a click on its ring). */
+    async open(destination = null) {
         if (this.isOpen || this._opening)
             return;
+        if (destination) {
+            this._destination = destination;
+            this._settings.set_string('last-destination', destination);
+        }
         this._opening = true;
         try {
             // The screen as it is now, before anything of Aki's covers it: crops come from it.
