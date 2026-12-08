@@ -216,6 +216,13 @@ swift run AkiChecks   # checks
 python3 scripts/check-translations.py   # every language complete, no repeated text
 ```
 
+On Linux (Swift 6.1+), the shared core and the `aki` command build today; the desktop app is Mac-only for now:
+
+```sh
+swift build           # the aki command: list, wait, done, mcp, serve…
+swift run AkiChecks   # checks
+```
+
 How it's built: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · how to help: [CONTRIBUTING.md](CONTRIBUTING.md) · what changed: [CHANGELOG.md](CHANGELOG.md) · security reports: [SECURITY.md](SECURITY.md).
 
 <details>

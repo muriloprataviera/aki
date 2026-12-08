@@ -103,7 +103,7 @@ public enum CodexResets {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         // Codex gone meanwhile: writing to it fails instead of stopping Aki (SIGPIPE).
-        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        Kernel.noSigPipe(input.fileHandleForWriting.fileDescriptor)
         guard (try? process.run()) != nil else { return .failed }
         // Never left waiting: reading gives up at 30 s whatever holds the pipe open, and
         // Codex goes at the end with what it started (npm's `codex` runs the real one as
@@ -183,9 +183,7 @@ public enum CodexResets {
     /// Lines off a pipe, as they come.
     /// A process and the ones it started, and theirs, killed.
     private static func stop(_ pid: pid_t) {
-        var children = [pid_t](repeating: 0, count: 64)
-        let count = proc_listchildpids(pid, &children, Int32(children.count * MemoryLayout<pid_t>.size))
-        for child in children.prefix(max(0, Int(count))) where child > 0 { stop(child) }
+        for child in Kernel.children(of: pid) { stop(child) }
         kill(pid, SIGKILL)
     }
 
@@ -207,7 +205,7 @@ public enum CodexResets {
                 var ready = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
                 guard poll(&ready, 1, left) > 0 else { return nil }
                 var bytes = [UInt8](repeating: 0, count: 64 * 1024)
-                let read = Darwin.read(fd, &bytes, bytes.count)
+                let read = Kernel.read(fd, &bytes, bytes.count)
                 guard read > 0 else { return nil }
                 buffer.append(contentsOf: bytes[0..<read])
             }

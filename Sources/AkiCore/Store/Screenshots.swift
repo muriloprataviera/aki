@@ -52,8 +52,13 @@ public struct Screenshots: Sendable, Equatable {
                 guard isScreenshot(url), seen.insert(url.standardizedFileURL.path).inserted,
                     let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true
                 else { continue }
-                found.append(File(url: url, bytes: Int64(values.fileSize ?? 0),
-                                  date: values.creationDate ?? values.contentModificationDate ?? Date()))
+                #if os(macOS)
+                let date = values.creationDate ?? values.contentModificationDate
+                #else
+                // Linux can't say when a file was made everywhere (nor set it): when it was written.
+                let date = values.contentModificationDate ?? values.creationDate
+                #endif
+                found.append(File(url: url, bytes: Int64(values.fileSize ?? 0), date: date ?? Date()))
             }
         }
         return Screenshots(files: found.sorted { $0.date < $1.date })
@@ -62,7 +67,9 @@ public struct Screenshots: Sendable, Equatable {
     /// Marked as one by macOS, or named the way it names them, in any language.
     public static func isScreenshot(_ url: URL) -> Bool {
         guard ["png", "jpg", "jpeg", "heic", "tiff", "pdf", "mov"].contains(url.pathExtension.lowercased()) else { return false }
+        #if os(macOS)
         if getxattr(url.path, "com.apple.metadata:kMDItemIsScreenCapture", nil, 0, 0, 0) > 0 { return true }
+        #endif
         // The name, then the date: "Screenshot 2026-10-10 at 15.30.00" (not "screenshot of the logo").
         let name = url.lastPathComponent.lowercased()
         return namePrefixes.contains { prefix in
@@ -85,7 +92,7 @@ public struct Screenshots: Sendable, Equatable {
     public static func trash(_ files: [File]) -> (count: Int, bytes: Int64) {
         var count = 0
         var bytes: Int64 = 0
-        for file in files where (try? FileManager.default.trashItem(at: file.url, resultingItemURL: nil)) != nil {
+        for file in files where Trash.move(file.url) {
             count += 1
             bytes += file.bytes
         }

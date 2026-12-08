@@ -28,6 +28,7 @@ public struct DiskUsage: Sendable, Equatable {
                 usage.unusedCount += 1
             }
         }
+        #if os(macOS)
         if let values = try? home.url.deletingLastPathComponent().resourceValues(
             forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
         {
@@ -35,6 +36,13 @@ public struct DiskUsage: Sendable, Equatable {
             usage.diskFree = (values.volumeAvailableCapacityForImportantUsage ?? 0) / 1_000_000_000 * 1_000_000_000
             usage.diskTotal = Int64(values.volumeTotalCapacity ?? 0)
         }
+        #else
+        if let values = try? FileManager.default.attributesOfFileSystem(forPath: home.url.deletingLastPathComponent().path) {
+            let free = (values[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
+            usage.diskFree = free / 1_000_000_000 * 1_000_000_000
+            usage.diskTotal = (values[.systemSize] as? NSNumber)?.int64Value ?? 0
+        }
+        #endif
         return usage
     }
 

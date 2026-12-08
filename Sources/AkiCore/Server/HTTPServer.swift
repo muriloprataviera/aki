@@ -1,4 +1,5 @@
 import Foundation
+#if canImport(Network)
 import Network
 
 /// HTTP server bound to 127.0.0.1 only: nothing else on the network can reach it.
@@ -85,6 +86,8 @@ public final class HTTPServer: @unchecked Sendable {
             completion: .contentProcessed { _ in connection.cancel() })
     }
 }
+
+#endif
 
 /// Lets exactly one of several racing callbacks through.
 final class Once: @unchecked Sendable {
