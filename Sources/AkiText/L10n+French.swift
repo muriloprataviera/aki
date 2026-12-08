@@ -43,6 +43,7 @@ extension L10n {
         "Last reported": "Dernière mesure",
         "week": "semaine",
         "to do": "à faire",
+        "now": "maintenant",
         "destination": "destination",
         "Find a session": "Chercher une session",
         "No session with that name": "Aucune session de ce nom",

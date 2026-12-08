@@ -43,6 +43,7 @@ extension L10n {
         "Last reported": "마지막 보고",
         "week": "주",
         "to do": "할 일",
+        "now": "방금",
         "destination": "대상",
         "Find a session": "세션 찾기",
         "No session with that name": "그 이름의 세션이 없습니다",

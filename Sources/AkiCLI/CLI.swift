@@ -173,19 +173,24 @@ public enum CLI {
                 for s in live { _ = Worktree.root(of: s.cwd) }
                 print("roots", clock.now - t0); t0 = clock.now
             }
-            if arguments.contains("--json") {
-                // For a shell that isn't Swift (Linux's GNOME extension): the sessions a mark can go to.
-                let pending = await AnnotationStore(directory: AkiHome.default.url).list(.init(status: "pending")).annotations
-                let list: [JSONValue] = AgentSessions.terminals(pending: pending).map { t in
-                    .object([
-                        "id": .string(t.id), "name": .string(t.name), "agent": .string(t.agent.rawValue),
-                        "agent_name": .string(t.agent.displayName), "state": .string(t.state.rawValue),
-                        "worktree": .string(t.worktree), "project": .string(URL(filePath: t.worktree).lastPathComponent),
-                        "pending": .number(Double(t.pending)), "in_orca": .bool(t.orcaHandle != nil),
-                        "last_used": t.lastUsed == .distantPast ? .null : .number(t.lastUsed.timeIntervalSince1970),
-                    ])
-                }
-                print(json(.array(list)))
+            // For a shell that isn't Swift (Linux's GNOME extension): the sessions a mark can go to.
+            // --watch: one line of JSON each time they change (looked at every 3 s, as the Mac's
+            // sidebar does), until the shell that started it goes.
+            if arguments.contains("--json") || arguments.contains("--watch") {
+                let store = AnnotationStore(directory: AkiHome.default.url)
+                let parent = getppid()
+                var last = ""
+                repeat {
+                    let pending = await store.list(.init(status: "pending")).annotations
+                    let line = json(.array(AgentSessions.terminals(pending: pending).map(terminalJSON)))
+                    if line != last {
+                        print(line)
+                        fflush(stdout)
+                        last = line
+                    }
+                    guard arguments.contains("--watch") else { return }
+                    try? await Task.sleep(for: .seconds(3))
+                } while getppid() == parent
                 return
             }
             for t in AgentSessions.terminals() {
@@ -297,6 +302,21 @@ public enum CLI {
 
 extension String {
     func ifEmpty(_ fallback: String) -> String { isEmpty ? fallback : self }
+}
+
+/// A session as a shell draws it: its ring, its label and its card.
+private func terminalJSON(_ t: AgentTerminal) -> JSONValue {
+    .object([
+        "id": .string(t.id), "name": .string(t.name), "agent": .string(t.agent.rawValue),
+        "agent_name": .string(t.agent.displayName), "state": .string(t.state.rawValue),
+        "worktree": .string(t.worktree), "project": .string(URL(filePath: t.worktree).lastPathComponent),
+        "branch": t.branch.map { .string($0) } ?? .null,
+        "last_message": t.lastMessage.map { .string(String($0.prefix(400))) } ?? .null,
+        "pending": .number(Double(t.pending)), "pending_comments": .array(t.pendingComments.map { .string($0) }),
+        "in_orca": .bool(t.orcaHandle != nil),
+        "updated_at": t.updatedAt.map { .number($0.timeIntervalSince1970) } ?? .null,
+        "last_used": t.lastUsed == .distantPast ? .null : .number(t.lastUsed.timeIntervalSince1970),
+    ])
 }
 
 private func json(_ value: JSONValue) -> String {

@@ -43,6 +43,7 @@ extension L10n {
         "Last reported": "最終更新",
         "week": "週",
         "to do": "件 未完了",
+        "now": "たった今",
         "destination": "送信先",
         "Find a session": "セッションを検索",
         "No session with that name": "その名前のセッションはありません",

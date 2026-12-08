@@ -43,6 +43,7 @@ extension L10n {
         "Last reported": "最后更新",
         "week": "本周",
         "to do": "待办",
+        "now": "刚刚",
         "destination": "目标",
         "Find a session": "查找会话",
         "No session with that name": "没有这个名称的会话",
