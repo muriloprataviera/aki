@@ -27,11 +27,39 @@ flowchart LR
 
 ## Targets (`Package.swift`)
 
-| Target | What | Depends on |
+Aki is a **shared core plus one shell per system**. The core knows nothing of screens or windows; each system's shell draws the UI, captures the screen and reads what's under the pointer. `Package.swift` builds only the shell of the system it runs on.
+
+| Target | What | Builds on | Depends on |
+|---|---|---|---|
+| `AkiCore` | Everything without UI: the store, the local HTTP server and API, the client the CLI and MCP use, finding agent sessions, usage and limits. Testable. | every system | `CZstd`; swift-crypto on Linux |
+| `AkiCLI` | The `aki` command (list, wait, show, done, mcp, serve…) and the MCP server, the same everywhere. | every system | `AkiCore` |
+| `AkiChecks` | The checks, as an executable (`swift run AkiChecks`): no Xcode needed. | every system | `AkiCore`, `AkiCLI` |
+| `Aki` | The Mac app *and* the Mac's `aki` binary (`main.swift` runs the app, or hands the arguments to `AkiCLI` plus the Mac-only commands). | macOS | `AkiCore`, `AkiCLI`, Sparkle |
+| `AkiLinux` | Linux's `aki` binary: for now the shared command only; the desktop shell comes on top. | Linux | `AkiCore`, `AkiCLI` |
+
+### Where each system differs
+
+Everything that asks the system something lives behind one small seam, so a new system adds a branch there and the rest of the core stays the same:
+
+| Seam | macOS | Linux |
 |---|---|---|
-| `AkiCore` | Everything without UI: the store, the local HTTP server and API, the client the CLI and MCP use, finding agent sessions. Testable. | — |
-| `Aki` | The app *and* the `aki` command (same binary: `main.swift` picks by its arguments). | `AkiCore`, Sparkle |
-| `AkiChecks` | The checks, as an executable (`swift run AkiChecks`) — no Xcode needed. | `AkiCore` |
+| `Platform/Kernel.swift`: a process's parent, start, folder, environment, children; where `lsof` is | `sysctl`, `proc_pidinfo` | `/proc` |
+| `Platform/Files.swift`: a file's identity, the Trash | `fileIdentifier`, `trashItem` | inode, the freedesktop.org Trash |
+| `Server/HTTPServer.swift` / `HTTPServer+POSIX.swift`: the local server | Network framework | plain sockets |
+| `Sessions/FileWatch.swift`: which logs changed | FSEvents | none yet (every pass reads all) |
+| `Sessions/DesktopApps.swift`, `CodexAppThreads.swift`: the agents' desktop apps | Accessibility, SQLite | not there (those apps are Mac-only) |
+| `Store/MarkFolder.swift`: hashes | CryptoKit | swift-crypto (same API) |
+
+Branches use `#if canImport(…)` / `#if os(…)`. The Mac's code paths stay as they were; Linux's sit beside them.
+
+### Bringing Aki to a new system
+
+1. Make the core build there: add the system's branch at each seam above (`swift build --target AkiCore`), then `swift run AkiChecks` green.
+2. Add a `Aki<System>` executable target in `Package.swift` for that system: its `main.swift` calls `CLI.run(arguments)`, with any commands only it has in `extra:`.
+3. Build the shell on top: the marking overlay, the sidebar, the shortcut. It talks to the core in-process or through the local server, never with a second copy of the core's logic. Logic the shell needs that isn't about drawing (what to deliver when, how a session is named) belongs in the core: move it there first.
+4. Add the system to CI (`.github/workflows/ci.yml`), so every change is built and checked on it.
+
+`Package.resolved` holds the pins of every system (Sparkle for the Mac, swift-crypto for Linux). Building on one system can drop the other's pins from it: don't commit that.
 
 ## Where things live
 
@@ -44,8 +72,11 @@ Sources/
     Server/                HTTPServer (127.0.0.1), HTTP parsing, AkiAPI (routes, token, Host/Origin checks)
     Client/                AkiClient (CLI/MCP → server), Waiter (aki wait), AnnotationText (what the agent reads)
     Sessions/              AgentSessions (claude/codex processes → sessions), ClaudeSessions, ClaudeStatus, Worktree
-  Aki/
-    main.swift             entry: the app, or the aki command (list, wait, done, mcp, serve…)
+    Platform/              Kernel (processes), Files (identity, Trash): what differs per system
+  AkiCLI/                  the aki command (CLI.swift) and the MCP server, shared by every system
+  AkiLinux/                Linux's aki binary
+  Aki/                     the Mac app
+    main.swift             entry: the app, or AkiCLI plus the Mac-only commands
     App/                   AppDelegate, menu bar, Updates (Sparkle), TerminalJump (Orca), TerminalApps, AkiBrand
     Marking/               MarkingController (lifecycle), MarkingSession (state, save), MarkingView (overlay UI),
                            BrowserProbe (Chrome JS), ElementProbe (Accessibility), ScreenGrab, ScreenText (OCR),
@@ -55,7 +86,6 @@ Sources/
     History/               HistoryWindow (search, filters by AI / app / project / session)
     Settings/              Preferences, SettingsWindow, GetStarted (permissions), Shortcuts (recorder, Raycast)
     Localization/          L10n (engine) + one table per language
-    MCP/                   MCPServer (stdio JSON-RPC for agents)
     Codenotch/             views adapted from Codenotch (MIT): the bar's shape, motion, settings controls
 Tests/AkiChecks/           store, API, auth, waiting, session detection
 Resources/                 Info.plist, app icon, logotype
@@ -66,7 +96,7 @@ brand/                     logos, tokens, fonts
 
 ## Decisions worth knowing
 
-- **One binary, no Xcode.** SwiftPM only; `scripts/bundle.sh` assembles and signs `Aki.app`. The `Aki` target runs in Swift 5 language mode (the Codenotch views were written for it).
+- **One binary per system, no Xcode.** SwiftPM only; `scripts/bundle.sh` assembles and signs `Aki.app`. The `Aki` target runs in Swift 5 language mode (the Codenotch views were written for it).
 - **Same certificate always** ("Aki Dev"): macOS keeps Screen Recording and Accessibility across updates.
 - **Texts in English in the code**, `L10n.t("…")`, one dictionary per language — a repeated key crashes the app, so `scripts/check-translations.py` guards it.
 - **The store is a JSON file**, locked across processes; each write reads the file fresh under the lock.
