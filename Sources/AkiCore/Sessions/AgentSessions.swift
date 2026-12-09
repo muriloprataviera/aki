@@ -613,6 +613,11 @@ extension AgentSession.Agent {
 }
 
 extension AgentTerminal {
+    /// The app it runs in, when the core knows it (an Orca tab); a system's shell may know more.
+    public var hostApp: String? { orcaHandle != nil ? "Orca" : nil }
+}
+
+extension AgentTerminal {
     /// A made-up session (tests, and `aki sidebar`'s fixture mode for screenshots).
     public static func sample(id: String, agent: AgentSession.Agent = .claude, name: String, worktree: String,
                               branch: String? = nil, state: State = .idle, lastMessage: String? = nil,

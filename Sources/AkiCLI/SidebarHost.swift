@@ -79,7 +79,10 @@ enum SidebarHost {
         inputs.preferences = onDisk
         inputs.destination = fixture?.destination
         let session = SidebarSession(inputs: inputs)
-        session.onPreferences = { new, old in new.save(over: old, to: UserDefaults(suiteName: domain)) }
+        session.onPreferences = { new, old in
+            new.save(over: old, to: UserDefaults(suiteName: domain))
+            onDisk = new
+        }
         let store = AnnotationStore(directory: AkiHome.default.url)
         let (events, feed) = AsyncStream<Event>.makeStream()
 
@@ -96,12 +99,7 @@ enum SidebarHost {
         } else {
         Task.detached {
             while true {
-                let pending = await store.list(.init(status: "pending")).annotations
-                let terminals = AgentSessions.terminals(pending: pending)
-                if pending.contains(where: { $0["delivery_held"] == .bool(true) }) {
-                    _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: selfCommand)
-                }
-                feed.yield(.terminals(terminals))
+                feed.yield(.terminals(await sessions(store: store, deliverHeld: true)))
                 try? await Task.sleep(for: .seconds(3))
             }
         }
@@ -145,7 +143,7 @@ enum SidebarHost {
             case .preferences(let prefs):
                 // Only a change on disk (the Settings window's, another Aki's): never undoes
                 // what this bar is doing (a drag not saved yet).
-                if prefs != onDisk {
+                if prefs != onDisk, !session.pressing {
                     onDisk = prefs
                     session.update { $0.preferences = prefs }
                 }
@@ -158,7 +156,10 @@ enum SidebarHost {
                     session.update { $0.now = Date() }
                 }
             case .line(let line):
-                actions = await handle(line, session: session, store: store, live: fixture == nil)
+                actions = handle(line, session: session, store: store, live: fixture == nil) {
+                    // Marks sent or resolved: the rings show it at once, not 3 s later.
+                    Task.detached { feed.yield(.terminals(await sessions(store: store, deliverHeld: false))) }
+                }
             }
             if let next = session.nextDeadline, next != wakeAt {
                 wakeAt = next
@@ -180,7 +181,18 @@ enum SidebarHost {
         }
     }
 
-    private static func handle(_ line: String, session: SidebarSession, store: AnnotationStore, live: Bool) async -> [SidebarAction] {
+    /// The sessions a mark can go to, their marks counted (held marks sent once their agent stops asking).
+    static func sessions(store: AnnotationStore, deliverHeld: Bool) async -> [AgentTerminal] {
+        let pending = await store.list(.init(status: "pending")).annotations
+        let terminals = AgentSessions.terminals(pending: pending)
+        if deliverHeld, pending.contains(where: { $0["delivery_held"] == .bool(true) }) {
+            _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: selfCommand)
+        }
+        return terminals
+    }
+
+    private static func handle(_ line: String, session: SidebarSession, store: AnnotationStore, live: Bool,
+                               changed: @escaping @Sendable () -> Void) -> [SidebarAction] {
         guard let data = line.data(using: .utf8),
             let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [] }
@@ -214,14 +226,21 @@ enum SidebarHost {
         if let card = numbers("card"), card.count == 2 { session.cardLaidOut(width: card[0], height: card[1]) }
         if let press = numbers("press"), press.count == 3 { actions += session.pressed(button: Int(press[0]), x: press[1], y: press[2]) }
         if let release = numbers("release"), release.count == 3 { actions += session.released(button: Int(release[0]), x: release[1], y: release[2]) }
-        if let key = message["perform"] as? String { actions += session.perform(key) }
+        if let key = message["perform"] as? String { actions += session.perform(key, fromCard: message["card"] as? Bool ?? false) }
+        if message["menuClosed"] != nil { session.menuClosed() }
 
         // What the core does itself; the rest goes to the shell.
         var forShell: [SidebarAction] = []
         for action in actions {
             switch live ? action.action : "" {
             case "deliver":
-                if let id = action.id { _ = await MarkSave.deliver(to: [id], store: store, aki: selfCommand) }
+                // Typing into its tab takes a moment: the bar goes on meanwhile.
+                if let id = action.id {
+                    Task.detached {
+                        _ = await MarkSave.deliver(to: [id], store: store, aki: selfCommand)
+                        changed()
+                    }
+                }
             case "open":
                 // Its Orca tab; a session elsewhere (no tab): the shell decides.
                 if let id = action.id, let terminal = session.inputs.terminals.first(where: { $0.id == id }),
@@ -229,11 +248,17 @@ enum SidebarHost {
                 forShell.append(action)
             case "resolve":
                 if let id = action.id, let terminal = session.inputs.terminals.first(where: { $0.id == id }) {
-                    let now = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(Date())
-                    for mark in terminal.pendingIDs {
-                        _ = try? await store.update(mark, with: ["status": .string("completed"), "resolved_at": .string(now)])
+                    let marks = terminal.pendingIDs
+                    Task.detached {
+                        let now = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(Date())
+                        for mark in marks {
+                            _ = try? await store.update(mark, with: ["status": .string("completed"), "resolved_at": .string(now)])
+                        }
+                        changed()
                     }
                 }
+            case "refresh":
+                changed()
             default:
                 forShell.append(action)
             }

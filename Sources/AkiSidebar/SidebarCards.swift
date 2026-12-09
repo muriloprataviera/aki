@@ -22,10 +22,15 @@ public enum SidebarCards {
         let blocks: [CardBlock]
         switch ring {
         case .terminal(let t): blocks = terminal(t, inputs: inputs, actionsFirst: layout.tailDirection == .down)
-        case .more(let sessions): blocks = more(sessions, inputs: inputs, selection: selection)
+        case .more(let sessions): blocks = more(sessions, inputs: inputs, selection: selection, hidden: false)
+        case .hidden(let sessions): blocks = more(sessions, inputs: inputs, selection: selection, hidden: true)
         case .usage(let limits): blocks = usage(limits, now: inputs.now)
-        case .searching: blocks = [block(.paragraph) { $0.spans = [text(L10n.t("looking…"))] }]
-        case .agent, .hidden: return nil
+        case .searching:
+            blocks = [block(.paragraph) {
+                $0.spans = [text(L10n.t("Looking for your open sessions (terminals, the Claude and Codex apps)…"), SidebarLook.paper)]
+                $0.maxLines = 4
+            }]
+        case .agent: return nil
         }
         let style = CardStyle()
         // Lines of one list sit closer than the card's sections (the Mac's inner stacks).
@@ -34,8 +39,12 @@ public enum SidebarCards {
             let (before, now) = (spaced[i - 1].kind, spaced[i].kind)
             switch (before, now) {
             case (.action, .action): spaced[i].gap = style.actionSpacing
-            case (.row, .item), (.item, .item), (.item, .button), (.row, .bar), (.bar, .paragraph), (.title, .item):
-                spaced[i].gap = style.itemSpacing
+            case (.item, .item) where spaced[i].lines != nil: spaced[i].gap = style.actionSpacing
+            case (.row, .item), (.item, .item), (.action, .item), (.title, .item): spaced[i].gap = style.itemSpacing
+            // The send button sits a little apart from the list above it.
+            case (.item, .button): spaced[i].gap = style.itemSpacing + 3
+            // A limit: its title, bar and line close together.
+            case (.row, .bar), (.bar, .paragraph): spaced[i].gap = 3
             default: break
             }
         }
@@ -125,6 +134,7 @@ public enum SidebarCards {
                 // Already with the agent: one line; a click opens them in its History.
                 blocks.append(block(.action) {
                     $0.icon = "tray"
+                    $0.trailingIcon = "chevron.right"
                     $0.spans = [text("\(t.pending) \(L10n.t("with the agent"))", SidebarLook.paper, weight: 600)]
                     $0.action = "queue|" + t.id
                 })
@@ -137,7 +147,7 @@ public enum SidebarCards {
                 }
             } else {
                 blocks.append(block(.row) {
-                    $0.spans = [text(L10n.t("Pending"), SidebarLook.paper, weight: 600)]
+                    $0.spans = [text(L10n.t("Pending"), SidebarLook.paper)]
                     $0.trailing = [text("\(t.pending)")]
                 })
                 for comment in t.pendingComments {
@@ -184,23 +194,38 @@ public enum SidebarCards {
             $0.spans = [text(L10n.t("Hide this session"))]
             $0.action = "hide|" + t.id
         })
+        // (The card never cuts its actions: what's above them goes first.)
+        for i in list.indices { list[i].keep = true }
         return list
     }
 
     // MARK: The "+N" drawer
 
-    static func more(_ sessions: [AgentTerminal], inputs: SidebarInputs, selection: RingSelection) -> [CardBlock] {
+    static func more(_ sessions: [AgentTerminal], inputs: SidebarInputs, selection: RingSelection, hidden: Bool) -> [CardBlock] {
         var blocks: [CardBlock] = [
-            block(.paragraph) { $0.spans = [text("\(sessions.count) \(L10n.t("more terminals"))", SidebarLook.paper, size: title, weight: 600)] },
-            block(.hairline),
+            block(.paragraph) {
+                $0.spans = [text(hidden
+                    ? "\(sessions.count) \(L10n.t(sessions.count == 1 ? "hidden session" : "hidden sessions"))"
+                    : "\(sessions.count) \(L10n.t("more terminals"))", SidebarLook.paper, size: title, weight: 600)]
+            },
         ]
-        // The quiet ones first; the ones you hid apart, under their own title.
-        let byYou = sessions.filter { inputs.preferences.hiddenTerminals.contains($0.id) }
+        if hidden {
+            blocks.append(block(.paragraph) {
+                $0.spans = [text(L10n.t("They're out of the sidebar. Show one to bring its ring back."))]
+                $0.maxLines = 3
+            })
+        }
+        blocks.append(block(.hairline))
+        // The quiet ones first; the ones you hid apart, under their own title. As many as
+        // the card and the screen have room for (a row ~52, a screen row ~48).
+        let byYou = hidden ? [] : sessions.filter { inputs.preferences.hiddenTerminals.contains($0.id) }
         let quiet = sessions.filter { t in !byYou.contains { $0.id == t.id } }
-        let room = max(3, Int((Double(SidebarLayout.cardMaxHeight) - 2 * Double(SidebarLayout.cardPadding) - 130) / 52))
+        let card = Double(SidebarLayout.cardMaxHeight) - 2 * Double(SidebarLayout.cardPadding) - (hidden ? 170 : 130)
+        let screenRows = inputs.workArea.h > 0 ? Int((inputs.workArea.h - 220) / 48) : Int.max
+        let room = max(3, min(Int(card / 52), screenRows))
         let shownQuiet = Array(quiet.prefix(room))
         let shownByYou = Array(byYou.prefix(max(0, room - shownQuiet.count)))
-        blocks += shownQuiet.map { session($0, inputs: inputs, selection: selection, hidden: false) }
+        blocks += shownQuiet.map { session($0, inputs: inputs, selection: selection, hidden: hidden) }
         if !shownByYou.isEmpty {
             if !shownQuiet.isEmpty { blocks.append(block(.hairline)) }
             blocks.append(block(.title) { $0.spans = [text(L10n.t("Hidden sessions"), weight: 600)] })
@@ -210,30 +235,44 @@ public enum SidebarCards {
         if left > 0 {
             blocks.append(block(.paragraph) { $0.spans = [text(L10n.t("+{n} more").replacingOccurrences(of: "{n}", with: "\(left)"))] })
         }
-        blocks.append(block(.hairline))
-        blocks.append(block(.action) {
-            $0.icon = "history"
-            $0.spans = [text(L10n.t("This week's sessions…"), weight: 600)]
-            $0.action = "history|@sessions"
-        })
+        if hidden, sessions.count > 1 {
+            blocks.append(block(.action) {
+                $0.spans = [text(L10n.t("Show all"), weight: 600)]
+                $0.action = "unhideall|all"
+            })
+        }
+        if !hidden {
+            blocks.append(block(.hairline))
+            blocks.append(block(.action) {
+                $0.icon = "history"
+                $0.spans = [text(L10n.t("This week's sessions…"), weight: 600)]
+                $0.action = "history|@sessions"
+                $0.keep = true
+            })
+        }
         return blocks
     }
 
+    /// A session's line in the "+N" list (the Mac's SessionLine): its name (bold when marks
+    /// go there), the agent and where it runs, and what it's doing when it's busy.
     static func session(_ t: AgentTerminal, inputs: SidebarInputs, selection: RingSelection, hidden: Bool) -> CardBlock {
         block(.item) {
+            let destination = inputs.destination == t.id
             $0.agent = t.agent.rawValue
             $0.color = t.state == .waiting ? SidebarLook.red : selection.number(of: t.id).map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: t.id)
-            let state: String? = switch t.state {
-            case .waiting, .working, .shell: SidebarComposer.stateWord(t.state)
-            case .listening, .idle: nil
-            }
-            let project = URL(filePath: t.worktree).lastPathComponent
-            $0.lines = [
-                [text(t.name, inputs.destination == t.id ? SidebarLook.paper : SidebarLook.paper, weight: inputs.destination == t.id ? 700 : 600)],
-                [text([state, project, t.updatedAt.map { ago($0, now: inputs.now) }].compactMap { $0 }.joined(separator: " · "))],
+            var lines: [[SceneSpan]] = [
+                [text(t.name, SidebarLook.paper, weight: destination ? 600 : 400)],
+                [text([t.agent.displayName, t.hostApp].compactMap { $0 }.joined(separator: " · "))],
             ]
+            switch t.state {
+            case .waiting: lines.append([text(SidebarComposer.stateWord(t.state), SidebarLook.red)])
+            case .working, .shell: lines.append([text(SidebarComposer.stateWord(t.state))])
+            case .listening, .idle: break
+            }
+            $0.lines = lines
             $0.action = (hidden ? "unhide|" : "term|") + t.id
-            $0.trailingIcon = hidden ? "eye" : nil
+            $0.trailingIcon = hidden ? "eye" : destination ? "check" : nil
+            $0.trailingText = hidden ? [text(L10n.t("Show"), SidebarLook.paper, weight: 600)] : nil
         }
     }
 

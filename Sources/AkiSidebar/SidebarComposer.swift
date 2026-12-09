@@ -137,7 +137,8 @@ public enum SidebarComposer {
         let frame = frame(layout, preferences: p, screen: inputs.screen, workArea: inputs.workArea)
         let expanded = pointer.expanded || p.visibility == .alwaysShow
         var b = Builder(layout: layout)
-        let hidden = inputs.marking || p.visibility == .hidden
+        // Marking keeps the bar folded (the session sees to it), it doesn't hide it.
+        let hidden = p.visibility == .hidden
 
         b.body(expanded: expanded, pointer: pointer)
         if !expanded {
@@ -150,8 +151,10 @@ public enum SidebarComposer {
                 b.ring(ring, index: i, inputs: inputs, selection: selection, pointer: pointer)
             }
             b.hairlines(rings, projects: p.showProjects)
-            if p.showProjects, rings.count > 1, p.showSessions {
-                b.projects(rings, inputs: inputs, pointer: pointer)
+            // The eye shows with the projects off too: it's how they come back.
+            if rings.count > 1, p.showSessions {
+                b.eye(inputs: inputs, pointer: pointer)
+                if p.showProjects { b.projects(rings, inputs: inputs, pointer: pointer) }
             }
             b.cornerArcs(pointer: pointer)
             b.orbs(inputs: inputs, pointer: pointer)
@@ -203,9 +206,11 @@ private struct Builder {
     // The body: a card with four round corners floating a little off the edge (folded,
     // a small pill in Aki's red).
     mutating func body(expanded: Bool, pointer: SidebarPointer) {
-        let rect = layout.bodyRect(expanded: expanded)
-        var r = rect
+        var r = layout.bodyRect(expanded: expanded)
         if layout.card {
+            // The card stops short of the curls at both ends (the corner arcs sit there).
+            let curl = expanded ? Double(layout.curl) : 6 * s
+            if layout.edge.isVertical { r = r.insetBy(dx: 0, dy: curl) } else { r = r.insetBy(dx: curl, dy: 0) }
             // Floats 6 off the edge when open (a hair when folded, so nothing swaps mid-way).
             let float = expanded ? px(6) : 0.01
             switch layout.edge {
@@ -215,14 +220,12 @@ private struct Builder {
             case .right: r.size.width -= float
             }
         }
-        let radius = expanded ? Double(layout.corner) : Double(SidebarLayout.pillDepth) * s / 2
+        let radius = min(expanded ? Double(layout.corner) : Double(SidebarLayout.pillDepth) * s / 2, r.width / 2, r.height / 2)
         add(shape("body", .rect, r.minX, r.minY) {
             $0.w = r.width
             $0.h = r.height
             $0.r = radius
-            $0.fill = expanded ? SidebarLook.ink.opacity(0.94) : SidebarLook.red
-            $0.stroke = expanded ? SidebarLook.nightLine : nil
-            $0.lineWidth = expanded ? 1 : nil
+            $0.fill = expanded ? SidebarLook.ink : SidebarLook.red
         })
     }
 
@@ -555,10 +558,8 @@ private struct Builder {
         }
     }
 
-    /// A name over each project's rings (the eye before them turns them off).
-    mutating func projects(_ rings: [Ring], inputs: SidebarInputs, pointer: SidebarPointer) {
-        let runs = SidebarProjects.runs(rings)
-        // The eye over the bar's start: projects' names on or off.
+    /// The eye over the bar's start: projects' names on or off.
+    mutating func eye(inputs: SidebarInputs, pointer: SidebarPointer) {
         let eyeAlong = layout.cellAlongCenter(0) - 40 * layout.scale
         let eye = layout.alongPoint(eyeAlong, out: 30 * layout.scale)
         let lit = pointer.orb == .eye
@@ -571,11 +572,16 @@ private struct Builder {
         })
         add(shape("eye.icon", .icon, eye.x, eye.y) {
             $0.icon = inputs.preferences.showProjects ? "eye" : "eye.slash"
-            $0.size = px(10)
+            $0.size = px(9)
             $0.color = SidebarLook.paper.opacity(lit ? 1 : 0.75)
             $0.scale = lit ? 1.1 : 1
         })
         orbRects.append(CGRect(x: eye.x - px(12), y: eye.y - px(12), width: px(24), height: px(24)))
+    }
+
+    /// A name over each project's rings.
+    mutating func projects(_ rings: [Ring], inputs: SidebarInputs, pointer: SidebarPointer) {
+        let runs = SidebarProjects.runs(rings)
         guard runs.count > 1 else { return }
         for run in runs {
             let a = (layout.cellAlongCenter(run.indices.first!) + layout.cellAlongCenter(run.indices.last!)) / 2

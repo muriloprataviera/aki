@@ -170,7 +170,7 @@ public struct SceneCard: Codable, Equatable, Sendable {
     public var tail: [Double] = [Double(SidebarLayout.tailWidth), Double(SidebarLayout.tailLength)]
     public var spacing: Double = 7.5
     public var fill: RGBA = SidebarLook.ink.opacity(0.97)
-    public var rim: RGBA = SidebarLook.nightLine
+    public var rim: RGBA = SidebarLook.nightLine.opacity(0)
     /// The highest it gets; past it, the blocks at the end are left out.
     public var maxHeight: Double = Double(SidebarLayout.cardMaxHeight)
     public var style = CardStyle()
@@ -220,6 +220,10 @@ public struct CardBlock: Codable, Equatable, Sendable {
     public var small: Bool?
     /// The space above this block (the card's `spacing` when nil).
     public var gap: Double?
+    /// Kept when the card runs out of room (the blocks before it go first, from the end).
+    public var keep: Bool?
+    /// A little pill at the end of the line ("Show" on a hidden session).
+    public var trailingText: [SceneSpan]?
 
     public init(_ kind: Kind) { self.kind = kind }
 }
@@ -239,8 +243,10 @@ public struct CardStyle: Codable, Equatable, Sendable {
     public var hoverText: RGBA = SidebarLook.paper
     /// A key on the right (the shortcut).
     public var keySize: Double = 8.5
-    public var keyFill: RGBA = SidebarLook.paper.opacity(0.1)
-    public var keyText: RGBA = SidebarLook.secondary
+    public var keyFill: RGBA = SidebarLook.paper.opacity(0.12)
+    public var keyText: RGBA = SidebarLook.paper.opacity(0.9)
+    public var keyRim: RGBA = SidebarLook.paper.opacity(0.18)
+    public var keyRadius: Double = 3.5
     /// The header's badge (an agent's disc) and, small, the mark alone.
     public var badge: Double = 28
     public var badgeGlyph: Double = 17

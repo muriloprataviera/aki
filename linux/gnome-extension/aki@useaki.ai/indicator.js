@@ -35,6 +35,13 @@ class AkiIndicator extends PanelMenu.Button {
         // The same way as the shortcut (the overview goes first).
         mark.connect('activate', () => this._extension._open());
         this.menu.addMenuItem(mark);
+        // Hidden from its own menu: this is the way back.
+        const sidebar = this._extension._sidebar;
+        if (sidebar?.state()?.hidden) {
+            const show = new PopupMenu.PopupMenuItem(_('Show the sidebar'));
+            show.connect('activate', () => sidebar.perform('showbar'));
+            this.menu.addMenuItem(show);
+        }
         const queued = this._marking.queue.length;
         if (queued) {
             const send = new PopupMenu.PopupMenuItem(`${_('Send all')} (${queued})`);

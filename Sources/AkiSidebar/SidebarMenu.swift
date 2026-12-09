@@ -87,7 +87,6 @@ extension SidebarSession {
         }
         if !p.hiddenUsage.isEmpty { items.append(.separator) }
         items.append(.item(L10n.t("Keep open"), "keep", checked: p.visibility == .alwaysShow))
-        items.append(.sub(L10n.t("Edge"), SidebarEdge.allCases.map { .item($0.title, "edge|" + $0.rawValue, checked: p.edge == $0) }))
         items.append(.item(L10n.t("Show projects"), "projects", checked: p.showProjects))
         items.append(.item(L10n.t("Hide the sidebar"), "hidebar"))
         items.append(.separator)

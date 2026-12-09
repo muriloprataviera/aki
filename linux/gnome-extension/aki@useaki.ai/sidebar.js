@@ -256,27 +256,35 @@ function reduceMotion() {
 
 // MARK: The card (SceneCard): blocks stacked, with the tail welded on
 
-/** Lays the card's blocks out: each block's box, and the card's height. */
+/**
+ * Lays the card's blocks out: each block's box, and the card's height. Too tall for the
+ * card: blocks go from the end, but never one marked `keep` (the Mac's FitColumn).
+ */
 function layCard(cr, card) {
     const st = card.style;
     const inner = card.width - 2 * card.padding;
+    const measured = card.blocks.map((b, i) => ({b, gap: i === 0 ? 0 : b.gap ?? card.spacing, h: blockHeight(cr, b, inner, st)}));
+    const total = list => list.reduce((sum, m) => sum + m.gap + m.h, 0) + 2 * card.padding;
+    let kept = measured;
+    while (kept.length > 1 && total(kept) > card.maxHeight) {
+        const drop = kept.findLastIndex((m, i) => i > 0 && !m.b.keep);
+        if (drop < 0)
+            break;
+        kept = kept.filter((_m, i) => i !== drop);
+    }
     let y = card.padding;
     const boxes = [];
-    for (const [i, b] of card.blocks.entries()) {
-        const gap = i === 0 ? 0 : b.gap ?? card.spacing;
-        const measure = blockHeight(cr, b, inner, st);
-        if (i > 0 && y + gap + measure > card.maxHeight - card.padding)
-            break;
-        y += gap;
-        boxes.push({block: b, x: card.padding, y, w: inner, h: measure});
-        y += measure;
+    for (const [i, m] of kept.entries()) {
+        y += i === 0 ? 0 : m.gap;
+        boxes.push({block: m.b, x: card.padding, y, w: inner, h: m.h});
+        y += m.h;
     }
     return {boxes, height: y + card.padding};
 }
 
 function itemParts(cr, b, w, st) {
     const pad = b.action ? st.actionPadding : [0, 0];
-    const textW = w - 2 * pad[0] - st.dot - st.dotGap - (b.trailingIcon ? 14 : 0);
+    const textW = w - 2 * pad[0] - st.dot - st.dotGap - (b.trailingText ? 60 : b.trailingIcon ? 14 : 0);
     return b.lines ? b.lines.map(spans => textLayout(cr, spans, {width: textW}))
         : [textLayout(cr, b.spans, {width: textW, maxLines: b.maxLines ?? 1})];
 }
@@ -399,10 +407,18 @@ function paintBlock(cr, box, st, hovered) {
             const l = textLayout(cr, [{text: b.keys, size: st.keySize, weight: 600, color: st.keyText}]);
             const [kw, kh] = layoutSize(l);
             keysW = kw + 8;
+            roundedRect(cr, x + w - keysW, y + py + (th - kh - 6) / 2, keysW, kh + 6, st.keyRadius);
             source(cr, st.keyFill);
-            roundedRect(cr, x + w - keysW, y + py + (th - kh - 2) / 2, keysW, kh + 2, 3);
-            cr.fill();
+            cr.fillPreserve();
+            source(cr, st.keyRim);
+            cr.setLineWidth(0.6);
+            cr.stroke();
             drawLayout(cr, l, x + w - keysW + 4, y + py + (th - kh) / 2);
+        }
+        if (b.trailingIcon) {
+            source(cr, color);
+            drawIcon(cr, b.trailingIcon, x + w - 5, y + py + th / 2, 8);
+            keysW += 12;
         }
         rowText(spans, x + st.actionIconBox + st.actionGap, y + py, w - st.actionIconBox - st.actionGap - keysW - 4);
         break;
@@ -427,7 +443,19 @@ function paintBlock(cr, box, st, hovered) {
             drawLayout(cr, l, x + pad[0] + st.dot + st.dotGap, ty);
             ty += layoutSize(l)[1];
         }
-        if (b.trailingIcon) {
+        if (b.trailingText) {
+            // A small pill ("Show"): its icon, then the word.
+            const l = textLayout(cr, b.trailingText);
+            const [tw, tlh] = layoutSize(l);
+            const pw = tw + 22, ph = 20;
+            source(cr, st.hoverText, hovered ? 0.22 : 0.14);
+            roundedRect(cr, x + w - pad[0] - pw, y + (h - ph) / 2, pw, ph, ph / 2);
+            cr.fill();
+            source(cr, st.hoverText);
+            if (b.trailingIcon)
+                drawIcon(cr, b.trailingIcon, x + w - pad[0] - pw + 10, y + h / 2, 8);
+            drawLayout(cr, l, x + w - pad[0] - pw + 17, y + (h - tlh) / 2);
+        } else if (b.trailingIcon) {
             source(cr, hovered ? st.hoverText : st.keyText);
             drawIcon(cr, b.trailingIcon, x + w - pad[0] - 6, y + h / 2, 10);
         }
@@ -837,7 +865,7 @@ export class Sidebar {
             if (button === 1) {
                 const target = this._cardTarget(x, y);
                 if (target)
-                    this.perform(target);
+                    this._send({perform: target, card: true});
             }
             return Clutter.EVENT_STOP;
         }
@@ -870,7 +898,7 @@ export class Sidebar {
         if (this._card.visible && this._onCard(x, y)) {
             const target = this._cardTarget(x, y);
             if (target)
-                this.perform(target);
+                this._send({perform: target, card: true});
             return;
         }
         this._send({press: [button, x, y]});
@@ -1057,6 +1085,7 @@ export class Sidebar {
                 GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
                     if (this._menu === menu)
                         this._menu = null;
+                    this._send({menuClosed: true});
                     manager.removeMenu(menu);
                     menu.destroy();
                     anchor.destroy();

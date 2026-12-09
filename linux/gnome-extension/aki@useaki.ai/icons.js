@@ -143,6 +143,12 @@ const ICONS = {
         ICONS['resize.nwse'](cr, k);
         cr.restore();
     },
+    'chevron.right'(cr, k) {
+        cr.moveTo(-0.14 * k, -0.34 * k);
+        cr.lineTo(0.18 * k, 0);
+        cr.lineTo(-0.14 * k, 0.34 * k);
+        stroke(cr, k, 0.16);
+    },
     tray(cr, k) {
         cr.moveTo(-0.42 * k, 0.02 * k);
         cr.lineTo(-0.3 * k, -0.34 * k);
