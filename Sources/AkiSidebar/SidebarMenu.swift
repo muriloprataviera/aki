@@ -25,12 +25,14 @@ public struct SidebarMenuItem: Codable, Equatable, Sendable {
 extension SidebarSession {
     /// The right-click menu at `point` (panel coordinates).
     func menu(at point: CGPoint, screen: [Double]) -> SidebarAction {
+        // On a ring only when the bar is open (the folded pill: Aki's own items).
+        let open = expanded
         // The menu takes over: an open card steps aside.
         pointerOff()
         let layout = SidebarComposer.layout(rings: currentRings.count, preferences: inputs.preferences,
                                             screen: inputs.screen, workArea: inputs.workArea)
         var items: [SidebarMenuItem] = []
-        let index = layout.cellIndex(at: point)
+        let index = open ? layout.cellIndex(at: point) : nil
         if let index, index < currentRings.count, case .terminal(let t) = currentRings[index] {
             // On a session's ring: only what you can do with that session; the rest in a submenu.
             items.append(.header(t.name))

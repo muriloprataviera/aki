@@ -109,6 +109,8 @@ public final class SidebarSession {
 
     /// The pointer left the bar's reach altogether.
     public func pointerLeft(now: Date = Date()) {
+        // Under an open menu the bar stays as it is.
+        if menuOpen { return }
         lastScreen = nil
         pointer.orb = nil
         pointer.cornerEnd = nil
@@ -124,11 +126,12 @@ public final class SidebarSession {
 
     public func pressed(button: Int, x: Double, y: Double, now: Date = Date()) -> [SidebarAction] {
         let point = CGPoint(x: x - frame.x, y: y - frame.y)
-        guard expanded else { return [] }
+        // A right click: the menu, the folded pill's too (Aki's own items).
         if button == 3 {
             menuOpen = true
             return [menu(at: point, screen: [x, y])]
         }
+        guard expanded else { return [] }
         // A press left from before (its release never came): gone.
         press = nil
         pointer.dragging = false
@@ -163,6 +166,8 @@ public final class SidebarSession {
                 self.moved(point, now: now)
                 return []
             }
+            // The grip pressed and let go in place: no click on what's under it.
+            return []
         }
         guard button == 1 else { return [] }
         return click(point, now: now)
@@ -258,6 +263,8 @@ public final class SidebarSession {
             // A folder in the "by agent" card: its session (of that AI) gets the marks.
             let parts = arg.split(separator: "|", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { return [] }
+            // (A hidden folder isn't chosen from here.)
+            if prefs.hiddenWorktrees.contains(parts[1]) { return [] }
             let match = inputs.terminals.filter { $0.worktree == parts[1] }
             guard let t = match.first(where: { $0.agent.rawValue == parts[0] }) ?? match.first else { return [] }
             inputs.destination = t.id
@@ -359,7 +366,7 @@ public final class SidebarSession {
         pinLetGoAt = nil
     }
 
-    private var expanded: Bool { effectivePointer.expanded }
+    var expanded: Bool { effectivePointer.expanded }
 
     var currentRings: [Ring] { rings }
 
@@ -383,7 +390,8 @@ public final class SidebarSession {
 
     private func moved(_ point: CGPoint, now: Date = Date()) {
         if !expanded {
-            if layout.wakeRect.contains(point), !inputs.marking, inputs.preferences.visibility != .hidden {
+            // (A pill until the first look at the sessions is done.)
+            if layout.wakeRect.contains(point), !inputs.marking, inputs.loaded, inputs.preferences.visibility != .hidden {
                 pointer.expanded = true
                 foldAt = nil
             }
