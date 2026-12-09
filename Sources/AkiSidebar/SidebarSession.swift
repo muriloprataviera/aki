@@ -53,7 +53,9 @@ public final class SidebarSession {
     public private(set) var menuOpen = false
     private var lastEdgeSwitch: Date?
     /// A press on the grip or the resize corner is under way (settings read from disk wait).
-    public var pressing: Bool { press != nil }
+    public var pressing: Bool { press != nil || reorderPress != nil }
+    /// A press on a session's ring or a project's name: dragged, it moves it.
+    private var reorderPress: (screen: CGPoint, id: String)?
     private var lastClick: (index: Int, at: Date)?
     private var lastCardClick: (key: String, at: Date)?
     private var jumpingUntil: Date?
@@ -133,6 +135,17 @@ public final class SidebarSession {
             drag(CGPoint(x: x, y: y))
             return
         }
+        if let held = reorderPress, pointer.reorder != nil || hypot(x - held.screen.x, y - held.screen.y) > 5 {
+            // Along the bar only; its card steps aside.
+            let unit = layout.alongPoint(1, out: 0), zero = layout.alongPoint(0, out: 0)
+            let offset = Double((CGFloat(x) - held.screen.x) * (unit.x - zero.x) + (CGFloat(y) - held.screen.y) * (unit.y - zero.y))
+            pointer.reorder = SidebarPointer.Reorder(id: held.id, offset: offset)
+            pointer.hovered = nil
+            pointer.pinned = nil
+            unhoverAt = nil
+            pinLetGoAt = nil
+            return
+        }
         moved(point, now: now)
     }
 
@@ -163,6 +176,8 @@ public final class SidebarSession {
         guard expanded else { return [] }
         // A press left from before (its release never came): gone.
         press = nil
+        reorderPress = nil
+        pointer.reorder = nil
         pointer.dragging = false
         pointer.resizing = false
         moved(point, now: now)
@@ -177,6 +192,13 @@ public final class SidebarSession {
             press = (CGPoint(x: x, y: y), pointer.orb)
             pressPrefs = inputs.preferences
             pressSize = nil
+        } else if button == 1, pointer.orb == nil, !(cardRect?.contains(point) ?? false) {
+            // A project's name (all its sessions) or a session's ring: held, they can be moved.
+            if let key = projectName(at: point) {
+                reorderPress = (CGPoint(x: x, y: y), "project:" + key)
+            } else if let index = layout.cellIndex(at: point), index < rings.count, case .terminal = rings[index] {
+                reorderPress = (CGPoint(x: x, y: y), rings[index].id)
+            }
         }
         return []
     }
@@ -198,8 +220,44 @@ public final class SidebarSession {
             // The grip pressed and let go in place: no click on what's under it.
             return []
         }
+        if let held = reorderPress {
+            reorderPress = nil
+            if let reorder = pointer.reorder {
+                pointer.reorder = nil
+                if let order = SidebarComposer.reorderSlots(rings, reorder, step: Double(layout.step)).order {
+                    var prefs = inputs.preferences
+                    prefs.ringOrder = order + prefs.ringOrder.filter { !order.contains($0) }
+                    save(prefs)
+                }
+                moved(point, now: now)
+                return []
+            }
+            // A project's name clicked (not dragged): nothing more.
+            if held.id.hasPrefix("project:") { return [] }
+        }
         guard button == 1 else { return [] }
         return click(point, now: now)
+    }
+
+    /// The project whose name is under the point (with the names shown).
+    private func projectName(at point: CGPoint) -> String? {
+        guard inputs.preferences.showProjects, inputs.preferences.showSessions, rings.count > 1 else { return nil }
+        let runs = SidebarProjects.runs(rings)
+        guard runs.count > 1 else { return nil }
+        let labels = runs.map { run in
+            SidebarProjects.label(run.key, given: inputs.preferences.projectNames,
+                                  worktree: inputs.terminals.first { SidebarProjects.key(of: $0) == run.key }?.worktree)
+        }
+        let spots = SidebarProjects.spots(runs.enumerated().map { (first: $0.element.indices.first!, last: $0.element.indices.last!, label: labels[$0.offset]) }, layout: layout)
+        for (n, run) in runs.enumerated() {
+            let c = layout.alongPoint(spots[n].center, out: 30 * layout.scale)
+            let vertical = inputs.preferences.edge.isVertical
+            let half = spots[n].width / 2, thick = 11 * layout.scale
+            let box = vertical ? CGRect(x: c.x - thick, y: c.y - half, width: thick * 2, height: half * 2)
+                : CGRect(x: c.x - half, y: c.y - thick, width: half * 2, height: thick * 2)
+            if box.contains(point) { return run.key }
+        }
+        return nil
     }
 
     /// A card's action, clicked in the card (its key).

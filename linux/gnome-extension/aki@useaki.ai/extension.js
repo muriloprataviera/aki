@@ -37,6 +37,7 @@ const TEST_IFACE = `<node><interface name="ai.useaki.Aki.Test">
   <method name="PickAt"><arg type="d" direction="in"/><arg type="d" direction="in"/><arg type="s" direction="out"/></method>
   <method name="RealMove"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
   <method name="RealClick"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
+  <method name="RealButton"><arg type="b" direction="in"/></method>
   <method name="RealType"><arg type="s" direction="in"/></method>
   <method name="RealKey"><arg type="s" direction="in"/></method>
 </interface></node>`;
@@ -266,6 +267,12 @@ class TestHooks {
         pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
         pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
         pointer.notify_button(GLib.get_monotonic_time() + 1, Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+    }
+
+    RealButton(down) {
+        const [pointer] = this._devices();
+        pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY,
+            down ? Clutter.ButtonState.PRESSED : Clutter.ButtonState.RELEASED);
     }
 
     _keyval(keyval, ctrl = false) {

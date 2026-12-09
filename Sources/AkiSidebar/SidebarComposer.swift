@@ -156,6 +156,18 @@ public struct SidebarPointer: Equatable, Sendable {
     public var flashed: Set<String> = []
     public var finished: Set<String> = []
     public var jumping: String?
+    /// A ring, or a project with all its rings (by its name), being dragged to a new place:
+    /// its id (the ring's, or "project:" and the project's key) and how far along the bar.
+    public var reorder: Reorder?
+    public struct Reorder: Equatable, Sendable {
+        public var id: String
+        public var offset: Double
+        public var project: Bool { id.hasPrefix("project:") }
+        public init(id: String, offset: Double) {
+            self.id = id
+            self.offset = offset
+        }
+    }
 
     public init() {}
 }
@@ -207,6 +219,47 @@ public enum SidebarComposer {
         }
     }
 
+    /// While a ring or a project is dragged: the rings it carries and where each ring sits
+    /// (its slot), the others making room; `to` is the order to keep on release.
+    public static func reorderSlots(_ rings: [Ring], _ reorder: SidebarPointer.Reorder, step: Double)
+        -> (carried: Set<Int>, display: [Int], order: [String]?)
+    {
+        var display = Array(rings.indices)
+        let terminals = rings.indices.filter { if case .terminal = rings[$0] { return true } else { return false } }
+        if reorder.project {
+            let key = String(reorder.id.dropFirst("project:".count))
+            let runs = SidebarProjects.runs(rings)
+            guard let dragged = runs.first(where: { $0.key == key }), let first = runs.first?.indices.first else {
+                return ([], display, nil)
+            }
+            // It goes past a neighbour once its middle crosses the neighbour's.
+            func middle(_ indices: [Int]) -> Double { Double(indices.first! + indices.last!) / 2 }
+            let moved = middle(dragged.indices) + reorder.offset / max(step, 1)
+            var order = runs.filter { $0.key != key }
+            order.insert(dragged, at: order.filter { middle($0.indices) < moved }.count)
+            var next = first
+            for run in order {
+                for (n, index) in run.indices.enumerated() { display[index] = next + n }
+                next += run.indices.count
+            }
+            let ids = order.flatMap { run in run.indices.compactMap { i -> String? in
+                if case .terminal(let t) = rings[i] { return t.id } else { return nil } } }
+            return (Set(dragged.indices), display, ids)
+        }
+        guard let from = rings.firstIndex(where: { $0.id == reorder.id }) else { return ([], display, nil) }
+        let to = min(max(from + Int((reorder.offset / max(step, 1)).rounded()), terminals.first ?? from), terminals.last ?? from)
+        for i in rings.indices where i != from {
+            if from < to, i > from, i <= to { display[i] = i - 1 }
+            if from > to, i >= to, i < from { display[i] = i + 1 }
+        }
+        var ids = terminals.compactMap { i -> String? in if case .terminal(let t) = rings[i] { return t.id } else { return nil } }
+        if case .terminal(let t) = rings[from], let at = ids.firstIndex(of: t.id) {
+            ids.remove(at: at)
+            ids.insert(t.id, at: min(max(to - (terminals.first ?? 0), 0), ids.count))
+        }
+        return ([from], display, ids)
+    }
+
     /// What the corner button under the pointer does, beside it.
     public static func cornerLabel(_ pointer: SidebarPointer, _ inputs: SidebarInputs) -> String? {
         switch pointer.orb {
@@ -240,10 +293,24 @@ public enum SidebarComposer {
             if rings.isEmpty, !inputs.searching, inputs.loaded {
                 b.empty()
             }
+            // Dragging: the dragged ring (or project) follows the pointer, a little bigger and
+            // over the others, which slide to make room (the Mac's).
+            let reorder = pointer.reorder.map { (r: $0, slots: reorderSlots(rings, $0, step: Double(layout.step))) }
+            var lifted: [SceneShape] = []
             for (i, ring) in rings.enumerated() {
+                let start = b.shapes.count
                 b.ring(ring, index: i, inputs: inputs, selection: selection, pointer: pointer)
+                guard let reorder else { continue }
+                let carried = reorder.slots.carried.contains(i)
+                let along = carried ? reorder.r.offset : Double(reorder.slots.display[i] - i) * Double(layout.step)
+                b.slide(from: start, along: along, at: i, lift: carried)
+                if carried {
+                    lifted += b.shapes[start...]
+                    b.shapes.removeSubrange(start...)
+                }
             }
-            b.hairlines(rings, projects: p.showProjects)
+            b.shapes += lifted
+            if pointer.reorder == nil { b.hairlines(rings, projects: p.showProjects) }
             // The eye shows with the projects off too: it's how they come back.
             if rings.count > 1, p.showSessions {
                 b.eye(inputs: inputs, pointer: pointer)
@@ -266,11 +333,12 @@ public enum SidebarComposer {
         }
         let input: [SceneRect] = expanded
             ? [SceneRect(layout.bodyRect(expanded: true).insetBy(dx: -16, dy: -16)), SceneRect(layout.wakeRect)]
-                + b.orbRects.map(SceneRect.init) + [SceneRect(layout.gripRect), SceneRect(layout.resizeRect)]
+                + b.orbRects.map(SceneRect.init) + b.projectRects.map(SceneRect.init)
+                + [SceneRect(layout.gripRect), SceneRect(layout.resizeRect)]
             : [SceneRect(layout.wakeRect)]
         let cursor = pointer.resizing || pointer.orb == .resize
             ? (layout.resizeDirection.dx * layout.resizeDirection.dy < 0 ? "resize-nesw" : "resize-nwse")
-            : pointer.dragging ? "grabbing" : pointer.orb == .grip ? "grab" : pointer.orb != nil ? "pointer" : "default"
+            : pointer.dragging || pointer.reorder != nil ? "grabbing" : pointer.orb == .grip ? "grab" : pointer.orb != nil ? "pointer" : "default"
         return SidebarScene(frame: frame, expanded: expanded, input: input, shapes: b.shapes, card: card, cursor: cursor, hidden: hidden, marking: p.showSessions)
     }
 }
@@ -281,6 +349,7 @@ private struct Builder {
     let layout: SidebarLayout
     var shapes: [SceneShape] = []
     /// The corner buttons shown now, for the pointer.
+    var projectRects: [CGRect] = []
     var orbRects: [CGRect] = []
 
     init(layout: SidebarLayout) { self.layout = layout }
@@ -289,6 +358,33 @@ private struct Builder {
     private func px(_ v: Double) -> Double { v * s }
 
     mutating func add(_ shape: SceneShape) { shapes.append(shape) }
+
+    /// The shapes from `start` on, slid `along` the bar (a ring making room, or dragged);
+    /// lifted: a little bigger, with a shadow under it.
+    mutating func slide(from start: Int, along: Double, at index: Int, lift: Bool) {
+        let a = layout.alongPoint(layout.cellAlongCenter(index), out: 0)
+        let b = layout.alongPoint(layout.cellAlongCenter(index) + along, out: 0)
+        let dx = Double(b.x - a.x), dy = Double(b.y - a.y)
+        let c = layout.cellCenter(index)
+        for n in start..<shapes.count {
+            shapes[n].x += dx
+            shapes[n].y += dy
+            if let pivot = shapes[n].pivot { shapes[n].pivot = [pivot[0] + dx, pivot[1] + dy] }
+            if lift {
+                shapes[n].scale = (shapes[n].scale ?? 1) * 1.12
+                shapes[n].pivot = shapes[n].pivot ?? [Double(c.x) + dx, Double(c.y) + dy]
+            }
+        }
+        if lift, start < shapes.count {
+            var shade = shape("reorder.shadow", .circle, Double(c.x) + dx, Double(c.y) + dy + 3) {
+                $0.r = Double(SidebarLayout.ring) * layout.scale * 0.56
+                $0.fill = SidebarLook.ink.opacity(0.01)
+                $0.shadow = SceneShadow(color: SidebarLook.ink.opacity(0.5), radius: 8)
+            }
+            shade.z = shapes[start].z
+            shapes.insert(shade, at: start)
+        }
+    }
 
     func shape(_ id: String, _ kind: SceneShape.Kind, _ x: Double, _ y: Double, _ edit: (inout SceneShape) -> Void) -> SceneShape {
         var shape = SceneShape(id: id, kind: kind, x: x, y: y)
@@ -745,6 +841,8 @@ private struct Builder {
     mutating func projects(_ rings: [Ring], inputs: SidebarInputs, pointer: SidebarPointer) {
         let runs = SidebarProjects.runs(rings)
         guard runs.count > 1 else { return }
+        // A ring dragged: the names step aside; a project dragged: only its name, carried along.
+        if let reorder = pointer.reorder, !reorder.project { return }
         let labels = runs.map { run in
             SidebarProjects.label(run.key, given: inputs.preferences.projectNames,
                                   worktree: inputs.terminals.first { SidebarProjects.key(of: $0) == run.key }?.worktree)
@@ -755,9 +853,18 @@ private struct Builder {
         var order: [String] = []
         for t in inputs.selection.visible where !order.contains(SidebarProjects.key(of: t)) { order.append(SidebarProjects.key(of: t)) }
         for (n, run) in runs.enumerated() {
-            let at = layout.alongPoint(spots[n].center, out: 30 * layout.scale)
+            var at = layout.alongPoint(spots[n].center, out: 30 * layout.scale)
             let hue = order.firstIndex(of: run.key).map { SidebarLook.sessionHues[$0 % SidebarLook.sessionHues.count] }
                 ?? SidebarLook.white.opacity(0.6)
+            // (Its name can be taken: it carries the project's sessions.)
+            let half = spots[n].width / 2, thick = 11 * layout.scale
+            projectRects.append(layout.edge.isVertical ? CGRect(x: at.x - thick, y: at.y - half, width: thick * 2, height: half * 2)
+                : CGRect(x: at.x - half, y: at.y - thick, width: half * 2, height: thick * 2))
+            if let reorder = pointer.reorder {
+                guard reorder.id == "project:" + run.key else { continue }
+                let moved = layout.alongPoint(spots[n].center + reorder.offset, out: 30 * layout.scale)
+                at = moved
+            }
             add(shape("project." + run.key, .pill, at.x, at.y) {
                 $0.anchor = "center"
                 $0.icon = "dot"

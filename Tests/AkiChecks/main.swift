@@ -773,5 +773,19 @@ do {
           "Settings: the Mac's pages, in its order")
 }
 
+// Dragging rings (the bar's core, every system's): a ring dragged two steps lands two
+// places on, the others make room; a project's name carries all its sessions.
+do {
+    func ring(_ id: String, _ worktree: String) -> Ring {
+        .terminal(AgentTerminal(id: id, agent: .claude, name: id, worktree: worktree))
+    }
+    let rings = [ring("a", "/w/one"), ring("b", "/w/two"), ring("c", "/w/two"), ring("d", "/w/three")]
+    let one = SidebarComposer.reorderSlots(rings, .init(id: rings[0].id, offset: 2 * 50), step: 50)
+    check(one.order == ["b", "c", "a", "d"] && one.display == [0, 0, 1, 3] && one.carried == [0],
+          "a dragged ring lands where it's let go and the others make room")
+    let project = SidebarComposer.reorderSlots(rings, .init(id: "project:" + SidebarProjects.key(of: AgentTerminal(id: "b", agent: .claude, name: "b", worktree: "/w/two")), offset: 2 * 50), step: 50)
+    check(project.order == ["a", "d", "b", "c"] && project.carried == [1, 2], "a project dragged by its name carries its sessions")
+}
+
 print(failures == 0 ? "\nall checks passed" : "\n\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)
