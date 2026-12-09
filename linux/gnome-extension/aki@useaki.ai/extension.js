@@ -161,6 +161,9 @@ export default class AkiExtension extends Extension {
     }
 
     _open() {
+        // "Only my week": no marking, its shortcut included (as on the Mac).
+        if (this._sidebar?.markingOff)
+            return;
         const open = () => this._marking?.open().catch(e => Main.notify('Aki', String(e.message ?? e)));
         // The overview goes first, all the way: its picture isn't what you mean to mark.
         if (Main.overview.visible) {

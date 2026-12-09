@@ -41,7 +41,7 @@ enum SettingsHost {
             inputs.preferences = SidebarPreferences.load(from: d)
             inputs.language = AppLanguage(rawValue: d?.string(forKey: SettingsModel.Keys.language) ?? "") ?? .system
             inputs.screenshotsDays = d?.object(forKey: SettingsModel.Keys.screenshotsDays) as? Int ?? 30
-            inputs.onboarded = d?.object(forKey: SettingsModel.Keys.onboarded) as? Bool ?? true
+            inputs.onboarded = d?.bool(forKey: SettingsModel.Keys.onboarded) ?? false
             L10n.language = inputs.language
             // The shortcuts the texts name ({mark}, {history}): this system's.
             if !inputs.markKeys.isEmpty { L10n.markKeys = inputs.markKeys }

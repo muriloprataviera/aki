@@ -130,7 +130,7 @@ public struct SettingsModel: Codable, Equatable, Sendable {
         public var server: String?
         public var dataFolder = ""
         public var version = Aki.version
-        public var onboarded = true
+        public var onboarded = false
         public init() {}
     }
 
@@ -487,10 +487,11 @@ public struct SettingsModel: Codable, Equatable, Sendable {
         let mine = i.sessions.filter { $0.agents.contains(agent) }
         if mine.isEmpty { rows.append(caption(agent.rawValue + "-none", L10n.t("No terminals open right now."))) }
         for session in mine {
-            var row = toggle(agent.rawValue + "-wt-" + session.worktree, URL(filePath: session.worktree).lastPathComponent,
+            let name = SidebarProjects.label(SidebarProjects.key(ofWorktree: session.worktree), given: p.projectNames, worktree: session.worktree)
+            var row = toggle(agent.rawValue + "-wt-" + session.worktree, name,
                              key: SidebarPreferences.Key.hiddenWorktrees, !p.hiddenWorktrees.contains(session.worktree))
             row.member = session.worktree
-            row.caption = [session.branch, URL(filePath: session.worktree).lastPathComponent].compactMap { $0 }.joined(separator: " · ")
+            row.caption = [session.branch, session.worktree].compactMap { $0 }.joined(separator: " · ")
             rows.append(row)
         }
         rows.append(caption(agent.rawValue + "-note", L10n.t("Switch a terminal off to leave it out of the sidebar.")))
@@ -654,6 +655,7 @@ public struct SettingsModel: Codable, Equatable, Sendable {
         var folder = Item(.value, "folder", title: L10n.t("Data folder"))
         folder.action = "open-data"
         folder.actionTitle = L10n.t("Open")
+        folder.url = i.dataFolder.isEmpty ? nil : URL(filePath: i.dataFolder).absoluteString
         return Page(id: "storage", title: L10n.t("Storage"), subtitle: L10n.t("Pictures, cleanup and where your data lives."),
                     icon: "internaldrive.fill", sections: [
                         Section(title: L10n.t("Disk space"), items: disk),

@@ -1098,6 +1098,7 @@ export class Sidebar {
     _show(scene) {
         const before = this._scene;
         this._scene = scene;
+        this.markingOff = scene.marking === false;
         const f = scene.frame;
         this._root.set_position(Math.round(f.x), Math.round(f.y));
         this._root.set_size(Math.ceil(f.w), Math.ceil(f.h));

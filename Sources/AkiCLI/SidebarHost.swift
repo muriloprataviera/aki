@@ -24,6 +24,10 @@ enum SidebarHost {
         case searching(Bool)
         /// Words for the shell to show (a send that didn't go).
         case notice(String)
+        /// Something for the shell to do now (Settings on the first launch).
+        case act(SidebarAction)
+        /// The language chosen in Settings changed: the bar's words follow at once.
+        case language(AppLanguage)
         case tick
         case end
     }
@@ -115,6 +119,12 @@ enum SidebarHost {
         }
         let store = AnnotationStore(directory: AkiHome.default.url)
         let (events, feed) = AsyncStream<Event>.makeStream()
+        // First launch: Get started, so Aki is set up before the first mark (as on the Mac).
+        if fixture == nil, let defaults = UserDefaults(suiteName: domain), !defaults.bool(forKey: SettingsModel.Keys.onboarded) {
+            defaults.set(true, forKey: SettingsModel.Keys.onboarded)
+            defaults.synchronize()
+            feed.yield(.act(SidebarAction("settings", id: "setup")))
+        }
         // The one bar sends for History too (its requests in ~/.aki/outbox).
         let barLock = SendMailbox.hold()
         let courier = Courier(store: store, feed: feed, live: fixture == nil, shares: barLock != nil)
@@ -202,8 +212,11 @@ enum SidebarHost {
         Task.detached {
             while true {
                 try? await Task.sleep(for: .seconds(2))
-                let prefs = SidebarPreferences.load(from: UserDefaults(suiteName: domain))
+                let defaults = UserDefaults(suiteName: domain)
+                let prefs = SidebarPreferences.load(from: defaults)
                 feed.yield(.preferences(prefs))
+                let language = defaults?.string(forKey: SettingsModel.Keys.language).flatMap(AppLanguage.init(rawValue:)) ?? .system
+                if language != L10n.language { feed.yield(.language(language)) }
                 guard barLock != nil else { continue }
                 for request in SendMailbox.take() {
                     if !request.now.isEmpty { Task { await courier.now(request.now, all: request.all) } }
@@ -254,6 +267,11 @@ enum SidebarHost {
                 session.update { $0.searching = on }
             case .notice(let words):
                 actions = [SidebarAction("notify", text: words)]
+            case .act(let action):
+                actions = [action]
+            case .language(let language):
+                L10n.language = language
+                session.update { $0.now = Date() }
             case .delivery(let states, let waits):
                 session.update {
                     $0.delivery = states

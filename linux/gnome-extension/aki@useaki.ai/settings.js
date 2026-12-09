@@ -24,16 +24,26 @@ let TEXTS = {};
 const _ = s => TEXTS[s] ?? s;
 
 const CSS = `
-window.aki-settings { background: rgb(14, 14, 16); color: white; }
+window.aki-settings { background: rgb(14, 14, 16); color: white; border-radius: 20px; outline: 1px solid alpha(white, 0.09); outline-offset: -1px; }
+.aki-band { min-height: 52px; }
+.aki-close { min-width: 22px; min-height: 22px; padding: 0; margin: 14px 14px 0 0; border-radius: 99px; background: alpha(white, 0.08); color: alpha(white, 0.75); }
+.aki-close:hover { background: alpha(white, 0.16); color: white; }
 .aki-side { background: rgb(22, 22, 24); border-right: 1px solid alpha(white, 0.07); }
-.aki-nav { min-height: 0; border-radius: 8px; padding: 6px 8px 6px 10px; margin: 1px 10px; background: transparent; color: alpha(white, 0.78); font-size: 13px; }
+.aki-nav { min-height: 0; border-radius: 8px; padding: 6px 8px 6px 10px; margin: 0 10px; background: transparent; color: alpha(white, 0.78); font-size: 13px; transition: background 150ms ease-out, color 150ms ease-out, transform 120ms ease-out; }
 .aki-nav:hover { background: alpha(white, 0.05); color: alpha(white, 0.92); }
+.aki-nav:active { transform: scale(0.97); }
+.aki-nav .aki-nav-icon { opacity: 0.6; transition: opacity 150ms ease-out, transform 150ms ease-out; }
+.aki-nav:hover .aki-nav-icon { opacity: 0.85; transform: translateX(1.5px); }
+.aki-nav.on .aki-nav-icon { opacity: 0.95; transform: none; }
+.aki-nav:hover .aki-nav-count, .aki-nav.on .aki-nav-count { color: alpha(white, 0.55); }
 .aki-nav.on { background: alpha(white, 0.10); color: alpha(white, 0.95); font-weight: 500; box-shadow: inset 0 0.5px alpha(white, 0.10); }
 .aki-nav.child { padding-left: 28px; }
 .aki-chevron { min-height: 0; min-width: 0; padding: 0 2px; background: transparent; }
 .aki-nav-count { font-size: 11px; font-weight: 500; color: alpha(white, 0.42); font-feature-settings: "tnum"; }
-.aki-foot { min-height: 0; border-radius: 8px; padding: 4px 10px; margin: 0 10px; background: transparent; color: alpha(white, 0.6); font-size: 12px; }
+.aki-foot { min-height: 0; border-radius: 8px; padding: 6px 10px; margin: 0 10px; background: transparent; color: alpha(white, 0.55); font-size: 13px; transition: color 150ms ease-out, background 150ms ease-out; }
 .aki-foot:hover { background: alpha(white, 0.05); color: white; }
+.aki-foot.support:hover { color: rgb(255, 92, 168); }
+.aki-foot.quit:hover { color: rgb(255, 69, 58); }
 .aki-version { font-size: 11px; color: alpha(white, 0.32); margin: 2px 20px 16px 20px; }
 .aki-pane-title { font-size: 19px; font-weight: 600; color: white; }
 .aki-pane-sub { font-size: 12px; color: alpha(white, 0.5); }
@@ -129,7 +139,7 @@ class SettingsWindow {
 
         this.window = new Adw.ApplicationWindow({application: app, default_width: 860, default_height: 600, title: _('Aki Settings')});
         this.window.add_css_class('aki-settings');
-        this.window.set_size_request(720, 480);
+        this.window.resizable = false;
         const esc = new Gtk.EventControllerKey();
         esc.connect('key-pressed', (c, key, code, state) => {
             if (this._recording)
@@ -147,7 +157,9 @@ class SettingsWindow {
         // The pages' list.
         const side = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, width_request: 220, hexpand: false});
         side.add_css_class('aki-side');
-        side.append(new Adw.HeaderBar({show_title: false, show_end_title_buttons: false, css_classes: ['flat']}));
+        // The band the window's buttons sit in on the Mac.
+        const band = new Gtk.WindowHandle({child: new Gtk.Box({css_classes: ['aki-band']})});
+        side.append(band);
         // The lockup, 40 high, centred over the list (the Mac's).
         const pixbuf = GdkPixbuf.Pixbuf.new_from_file(GLib.build_filenamev([HERE, 'icons', 'logotype.png']));
         const logo = new Gtk.DrawingArea({content_height: 40, content_width: Math.round(40 * pixbuf.width / pixbuf.height),
@@ -168,14 +180,20 @@ class SettingsWindow {
         split.append(side);
         // The page.
         const main = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, hexpand: true});
-        main.append(new Adw.HeaderBar({show_title: false, css_classes: ['flat']}));
-        this.head = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 3});
+        this.head = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 3, hexpand: true});
         this.head.add_css_class('aki-pane-head');
         this.titleLabel = label('', ['aki-pane-title']);
         this.subLabel = label('', ['aki-pane-sub'], {wrap: true});
         this.head.append(this.titleLabel);
         this.head.append(this.subLabel);
-        main.append(this.head);
+        // The title at the window's top (it drags the window), the close button beside it.
+        const top = new Gtk.Overlay({child: new Gtk.WindowHandle({child: this.head})});
+        const close = new Gtk.Button({has_frame: false, halign: Gtk.Align.END, valign: Gtk.Align.START, tooltip_text: _('Close')});
+        close.set_child(new Gtk.Image({icon_name: 'window-close-symbolic', pixel_size: 12}));
+        close.add_css_class('aki-close');
+        close.connect('clicked', () => this.window.close());
+        top.add_overlay(close);
+        main.append(top);
         this.scroll = new Gtk.ScrolledWindow({vexpand: true, hscrollbar_policy: Gtk.PolicyType.NEVER});
         this.body = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, margin_start: 24, margin_end: 24, margin_bottom: 24});
         this.scroll.set_child(this.body);
@@ -302,9 +320,9 @@ class SettingsWindow {
             if (page.id === this.page)
                 b.add_css_class('on');
             const row = new Gtk.Box({spacing: 10});
-            const glyph = page.agent ? agentGlyph(page.agent, 15) : icon(page.icon, 15);
+            const glyph = page.agent ? agentGlyph(page.agent, 14) : icon(page.icon, page.child ? 12 : 13);
             glyph.set_size_request(18, -1);
-            glyph.opacity = page.id === this.page ? 0.95 : 0.6;
+            glyph.add_css_class('aki-nav-icon');
             row.append(glyph);
             row.append(label(page.title, [], {hexpand: true, ellipsize: Pango.EllipsizeMode.END}));
             if (page.badge)
@@ -331,8 +349,9 @@ class SettingsWindow {
         for (const item of m.footer) {
             const b = new Gtk.Button({has_frame: false});
             b.add_css_class('aki-foot');
+            b.add_css_class(item.id);
             const row = new Gtk.Box({spacing: 10});
-            row.append(icon(item.icon, 13));
+            row.append(icon(item.icon, 12));
             row.append(label(item.title));
             b.set_child(row);
             b.connect('clicked', () => this._act(item));
@@ -344,7 +363,11 @@ class SettingsWindow {
     /** What a button does: open a link, another page, quit, or ask the core. */
     _act(item) {
         if (item.url) {
-            Gio.AppInfo.launch_default_for_uri(item.url, null);
+            try {
+                Gio.AppInfo.launch_default_for_uri(item.url, null);
+            } catch (e) {
+                logError(e, 'Aki settings');
+            }
         } else if (item.action?.startsWith('page:')) {
             this.page = item.action.slice(5);
             this.scroll.vadjustment.value = 0;
@@ -378,7 +401,7 @@ class SettingsWindow {
     /** A title on the left and the control on the right; the reason under it when off. */
     _row(item, control, titleWidget = null) {
         const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 2});
-        const row = new Gtk.Box({spacing: 12});
+        const row = new Gtk.Box({spacing: 12, valign: Gtk.Align.CENTER});
         if (titleWidget)
             row.append(titleWidget);
         else if (item.title)
@@ -417,7 +440,7 @@ class SettingsWindow {
             sw.connect('notify::active', () => this._set(item, sw.active));
             let title = null;
             if (item.agent || item.caption) {
-                title = new Gtk.Box({spacing: 8, hexpand: true});
+                title = new Gtk.Box({spacing: 8, hexpand: true, valign: Gtk.Align.CENTER});
                 if (item.agent)
                     title.append(agentGlyph(item.agent, 14));
                 const words = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});

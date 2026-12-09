@@ -18,9 +18,11 @@ public struct SidebarScene: Codable, Equatable, Sendable {
     public var cursor: String
     /// Hidden altogether (Settings → Show → Hidden, or while marking).
     public var hidden: Bool
+    /// Marking is on ("Only my week" turns it off, its shortcut included).
+    public var marking: Bool
 
     public init(frame: SceneRect, expanded: Bool, input: [SceneRect], shapes: [SceneShape], card: SceneCard?,
-                cursor: String = "default", hidden: Bool = false) {
+                cursor: String = "default", hidden: Bool = false, marking: Bool = true) {
         self.frame = frame
         self.expanded = expanded
         self.input = input
@@ -28,6 +30,7 @@ public struct SidebarScene: Codable, Equatable, Sendable {
         self.card = card
         self.cursor = cursor
         self.hidden = hidden
+        self.marking = marking
     }
 }
 

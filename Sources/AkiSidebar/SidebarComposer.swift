@@ -271,7 +271,7 @@ public enum SidebarComposer {
         let cursor = pointer.resizing || pointer.orb == .resize
             ? (layout.resizeDirection.dx * layout.resizeDirection.dy < 0 ? "resize-nesw" : "resize-nwse")
             : pointer.dragging ? "grabbing" : pointer.orb == .grip ? "grab" : pointer.orb != nil || pointer.hovered != nil ? "pointer" : "default"
-        return SidebarScene(frame: frame, expanded: expanded, input: input, shapes: b.shapes, card: card, cursor: cursor, hidden: hidden)
+        return SidebarScene(frame: frame, expanded: expanded, input: input, shapes: b.shapes, card: card, cursor: cursor, hidden: hidden, marking: p.showSessions)
     }
 }
 
