@@ -1,6 +1,23 @@
 // Italian strings for Aki's interface (keys are the English text).
 extension L10n {
     static let italian: [String: String] = [
+        "Aki is always on: the bar at the edge of your screen and the pin in the top bar. Press {mark} to mark, {history} for the history.": "Aki è sempre attivo: la barra sul bordo dello schermo e lo spillo nella barra in alto. Premi {mark} per segnare, {history} per la cronologia.",
+        "Aki's shortcuts in GNOME.": "Le scorciatoie di Aki in GNOME.",
+        "Aki's windows change now; the bar and its menus the next time you log in.": "Le finestre di Aki cambiano subito; la barra e i suoi menu al prossimo accesso.",
+        "Automatic follows the system's light or dark look. The accent marks what's chosen and what needs you; \"Aki\" is the brand's red.": "Automatico segue l'aspetto chiaro o scuro del sistema. L'accento segna ciò che è scelto e ciò che ha bisogno di te; \"Aki\" è il rosso del marchio.",
+        "Drag the dots beside the settings button to slide the sidebar along its edge.": "Trascina i puntini accanto al pulsante delle impostazioni per far scorrere la barra lungo il bordo.",
+        "Every screenshot you took to show someone, or an agent, is still on your computer. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "Ogni screenshot fatto per mostrare qualcosa a qualcuno, o a un agente, è ancora sul tuo computer. Aki guarda sulla Scrivania, in Download e nella cartella degli screenshot, e sposta i vecchi nel Cestino (puoi ancora recuperarli da lì).",
+        "Everything stays on this computer, in ~/.aki.": "Tutto resta su questo computer, in ~/.aki.",
+        "GNOME doesn't let an app see what's under the pointer: marking is always a picture of the screen, held still.": "GNOME non lascia vedere a un'app cosa c'è sotto il puntatore: segnare è sempre un'immagine ferma dello schermo.",
+        "Just your week: Aki only reads what Claude Code and Codex already keep on this computer, so it needs no permission.": "Solo la tua settimana: Aki legge solo ciò che Claude Code e Codex tengono già su questo computer, quindi non servono permessi.",
+        "Limit resets saved, all-time numbers and what you call most, asked of OpenAI with the sign-in Codex keeps on this computer. Off, Aki asks no server about your usage.": "Reset dei limiti salvati, numeri di sempre e ciò che usi di più, chiesti a OpenAI con l'accesso che Codex tiene su questo computer. Disattivato, Aki non chiede nulla a nessun server sul tuo utilizzo.",
+        "No permission to give on Linux: the GNOME extension takes the pictures. Connect your agent and it's ready.": "Su Linux non ci sono permessi da dare: l'estensione di GNOME scatta le immagini. Collega il tuo agente ed è pronto.",
+        "Not on Linux yet.": "Non ancora su Linux.",
+        "On Linux, Aki reaches sessions in Orca's tabs; in other terminals the agent reads marks itself.": "Su Linux, Aki raggiunge le sessioni nelle schede di Orca; negli altri terminali l'agente legge i segni da solo.",
+        "Starting…": "Avvio…",
+        "System accent": "Accento del sistema",
+        "This computer's disk": "Disco di questo computer",
+        "What Aki needs from your computer, and why.": "Ciò che serve ad Aki dal tuo computer, e perché.",
         "%d moved to the Trash (%@): empty it to free the space.": "%d spostati nel Cestino (%@): svuotalo per liberare lo spazio.",
         "Every screenshot you took to show someone, or an agent, is still on your Mac. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "Ogni istantanea che hai fatto per mostrare qualcosa a qualcuno, o a un agente, è ancora sul tuo Mac. Aki guarda sulla Scrivania, in Download e nella cartella delle istantanee, e sposta le vecchie nel Cestino (puoi ancora recuperarle da lì).",
         "Everything: your limits at the edge of the screen, and marking things for your agents.": "Tutto: i tuoi limiti sul bordo dello schermo e le marcature per i tuoi agenti.",

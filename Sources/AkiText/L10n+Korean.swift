@@ -1,6 +1,23 @@
 // Korean strings for Aki's interface (keys are the English text).
 extension L10n {
     static let korean: [String: String] = [
+        "Aki is always on: the bar at the edge of your screen and the pin in the top bar. Press {mark} to mark, {history} for the history.": "Aki는 항상 켜져 있어요: 화면 가장자리의 바와 상단 바의 핀. {mark}로 표시하고, {history}로 기록을 열어요.",
+        "Aki's shortcuts in GNOME.": "GNOME에서 쓰는 Aki 단축키.",
+        "Aki's windows change now; the bar and its menus the next time you log in.": "Aki 창은 바로 바뀌고, 바와 메뉴는 다음 로그인 때 바뀌어요.",
+        "Automatic follows the system's light or dark look. The accent marks what's chosen and what needs you; \"Aki\" is the brand's red.": "자동은 시스템의 라이트/다크 모드를 따라요. 강조색은 선택된 것과 확인이 필요한 것을 표시해요. \"Aki\"는 브랜드의 빨간색이에요.",
+        "Drag the dots beside the settings button to slide the sidebar along its edge.": "설정 버튼 옆의 점을 끌면 바를 가장자리를 따라 옮길 수 있어요.",
+        "Every screenshot you took to show someone, or an agent, is still on your computer. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "누군가나 에이전트에게 보여주려고 찍은 스크린샷이 아직 컴퓨터에 남아 있어요. Aki는 바탕화면, 다운로드, 스크린샷 폴더를 살펴보고 오래된 것을 휴지통으로 옮겨요(휴지통에서 되돌릴 수 있어요).",
+        "Everything stays on this computer, in ~/.aki.": "모든 것은 이 컴퓨터의 ~/.aki에 남아요.",
+        "GNOME doesn't let an app see what's under the pointer: marking is always a picture of the screen, held still.": "GNOME은 앱이 포인터 아래를 볼 수 없게 해서, 표시는 항상 멈춘 화면 사진이에요.",
+        "Just your week: Aki only reads what Claude Code and Codex already keep on this computer, so it needs no permission.": "이번 주만: Aki는 Claude Code와 Codex가 이 컴퓨터에 이미 저장한 것만 읽어서 권한이 필요 없어요.",
+        "Limit resets saved, all-time numbers and what you call most, asked of OpenAI with the sign-in Codex keeps on this computer. Off, Aki asks no server about your usage.": "저장된 한도 초기화, 전체 기간 수치, 가장 많이 부른 것을 Codex가 이 컴퓨터에 저장한 로그인으로 OpenAI에 물어봐요. 끄면 Aki는 사용량에 대해 어떤 서버에도 묻지 않아요.",
+        "No permission to give on Linux: the GNOME extension takes the pictures. Connect your agent and it's ready.": "Linux에서는 줄 권한이 없어요. 사진은 GNOME 확장이 찍어요. 에이전트를 연결하면 준비 끝이에요.",
+        "Not on Linux yet.": "Linux에서는 아직 안 돼요.",
+        "On Linux, Aki reaches sessions in Orca's tabs; in other terminals the agent reads marks itself.": "Linux에서 Aki는 Orca 탭의 세션에 전달해요. 다른 터미널에서는 에이전트가 직접 표시를 읽어요.",
+        "Starting…": "시작하는 중…",
+        "System accent": "시스템 강조색",
+        "This computer's disk": "이 컴퓨터의 디스크",
+        "What Aki needs from your computer, and why.": "Aki가 컴퓨터에서 필요한 것과 그 이유.",
         "%d moved to the Trash (%@): empty it to free the space.": "%d개를 휴지통으로 옮김(%@): 휴지통을 비우면 공간이 확보됩니다.",
         "Every screenshot you took to show someone, or an agent, is still on your Mac. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "누군가나 에이전트에게 보여 주려고 찍은 스크린샷이 아직 Mac에 남아 있습니다. Aki가 데스크탑, 다운로드, 스크린샷 폴더를 살펴보고 오래된 것을 휴지통으로 옮깁니다(휴지통에서 되살릴 수 있습니다).",
         "Everything: your limits at the edge of the screen, and marking things for your agents.": "전부: 화면 가장자리의 사용 한도와 에이전트를 위한 표시.",

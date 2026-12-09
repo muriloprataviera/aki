@@ -1,6 +1,23 @@
 // Simplified Chinese strings for Aki's interface (keys are the English text).
 extension L10n {
     static let chinese: [String: String] = [
+        "Aki is always on: the bar at the edge of your screen and the pin in the top bar. Press {mark} to mark, {history} for the history.": "Aki 一直在运行：屏幕边缘的侧栏和顶栏里的图钉。按 {mark} 标记，按 {history} 打开历史。",
+        "Aki's shortcuts in GNOME.": "Aki 在 GNOME 中的快捷键。",
+        "Aki's windows change now; the bar and its menus the next time you log in.": "Aki 的窗口立即切换；侧栏和菜单在下次登录时切换。",
+        "Automatic follows the system's light or dark look. The accent marks what's chosen and what needs you; \"Aki\" is the brand's red.": "自动会跟随系统的浅色或深色外观。强调色标出已选中和需要你处理的内容；\"Aki\" 是品牌红。",
+        "Drag the dots beside the settings button to slide the sidebar along its edge.": "拖动设置按钮旁的圆点，可沿边缘移动侧栏。",
+        "Every screenshot you took to show someone, or an agent, is still on your computer. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "你为了给别人或给代理看而截的每张图，都还留在电脑上。Aki 会查看桌面、下载和截图文件夹，把旧的移到废纸篓（仍可从那里找回）。",
+        "Everything stays on this computer, in ~/.aki.": "所有内容都保存在这台电脑的 ~/.aki 中。",
+        "GNOME doesn't let an app see what's under the pointer: marking is always a picture of the screen, held still.": "GNOME 不允许应用查看指针下的内容：标记始终是一张静止的屏幕图片。",
+        "Just your week: Aki only reads what Claude Code and Codex already keep on this computer, so it needs no permission.": "只看本周：Aki 只读取 Claude Code 和 Codex 已保存在这台电脑上的内容，因此不需要任何权限。",
+        "Limit resets saved, all-time numbers and what you call most, asked of OpenAI with the sign-in Codex keeps on this computer. Off, Aki asks no server about your usage.": "已保存的额度重置、历史数据和你最常调用的内容，使用 Codex 在这台电脑上保存的登录向 OpenAI 查询。关闭时，Aki 不会向任何服务器询问你的用量。",
+        "No permission to give on Linux: the GNOME extension takes the pictures. Connect your agent and it's ready.": "在 Linux 上无需授予权限：截图由 GNOME 扩展完成。连接你的代理即可使用。",
+        "Not on Linux yet.": "Linux 上暂不可用。",
+        "On Linux, Aki reaches sessions in Orca's tabs; in other terminals the agent reads marks itself.": "在 Linux 上，Aki 可以送达 Orca 标签页中的会话；在其他终端里，代理会自己读取标记。",
+        "Starting…": "正在启动…",
+        "System accent": "系统强调色",
+        "This computer's disk": "这台电脑的磁盘",
+        "What Aki needs from your computer, and why.": "Aki 需要你的电脑提供什么，以及原因。",
         "%d moved to the Trash (%@): empty it to free the space.": "已将 %d 个移到废纸篓（%@）：清倒废纸篓即可释放空间。",
         "Every screenshot you took to show someone, or an agent, is still on your Mac. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "你为了给别人或智能体看而截的每张图都还在 Mac 上。Aki 会查看桌面、下载和你的截图文件夹，把旧的移到废纸篓（还能从那里找回）。",
         "Everything: your limits at the edge of the screen, and marking things for your agents.": "全部：屏幕边缘的用量上限，以及为智能体做标记。",

@@ -355,6 +355,31 @@ public enum SidebarCards {
 
     // MARK: An AI's limits
 
+    /// The week's projects, worktrees of one project summed under its name (as the bar groups them).
+    static func projectShares(_ spend: TokenSpend, names: [String: String]) -> [(key: String, value: (share: Double, cost: Double))] {
+        var sums: [String: (share: Double, cost: Double)] = [:]
+        for project in spend.projects {
+            let label = project.path.isEmpty ? L10n.t("Other")
+                : SidebarProjects.label(SidebarProjects.key(ofWorktree: project.path), given: names, worktree: project.path)
+            sums[label, default: (0, 0)].share += project.share
+            sums[label, default: (0, 0)].cost += project.total.cost
+        }
+        return sums.sorted { $0.value.share > $1.value.share }
+    }
+
+    /// All time's figures: the streak and the busiest day (value, label).
+    static func allTimeFigures(_ spend: TokenSpend) -> [[String]] {
+        var figures: [[String]] = []
+        if spend.streak > 0 { figures.append(["\(spend.streak) · \(spend.longestStreak)", L10n.t("In a row") + " · " + L10n.t("best")]) }
+        if let busiest = spend.busiest {
+            let day = DateFormatter()
+            day.locale = L10n.locale
+            day.setLocalizedDateFormatFromTemplate("ddMM")
+            figures.append([TokenSpend.short(busiest.total.tokens), L10n.t("Busiest day") + " · " + day.string(from: busiest.start)])
+        }
+        return figures
+    }
+
     static func usage(_ limits: UsageLimits, inputs: SidebarInputs) -> [CardBlock] {
         let now = inputs.now
         var blocks: [CardBlock] = [block(.header) {
@@ -470,15 +495,7 @@ public enum SidebarCards {
                     })
                 }
             }
-            // Worktrees of one project summed under its name, as the bar groups them.
-            var sums: [String: (share: Double, cost: Double)] = [:]
-            for project in spend.projects {
-                let label = project.path.isEmpty ? L10n.t("Other")
-                    : SidebarProjects.label(SidebarProjects.key(ofWorktree: project.path), given: inputs.preferences.projectNames, worktree: project.path)
-                sums[label, default: (0, 0)].share += project.share
-                sums[label, default: (0, 0)].cost += project.total.cost
-            }
-            let projects = sums.sorted { $0.value.share > $1.value.share }
+            let projects = projectShares(spend, names: inputs.preferences.projectNames)
             if !projects.isEmpty {
                 week.append(block(.hairline))
                 week.append(block(.title) { $0.spans = [text(L10n.t("Used most this week"), SidebarLook.paper, weight: 600)] })
@@ -495,14 +512,7 @@ public enum SidebarCards {
         }
         var allTime: [CardBlock] = []
         if let spend {
-            var figures: [[String]] = []
-            if spend.streak > 0 { figures.append(["\(spend.streak) · \(spend.longestStreak)", L10n.t("In a row") + " · " + L10n.t("best")]) }
-            if let busiest = spend.busiest {
-                let day = DateFormatter()
-                day.locale = L10n.locale
-                day.setLocalizedDateFormatFromTemplate("ddMM")
-                figures.append([TokenSpend.short(busiest.total.tokens), L10n.t("Busiest day") + " · " + day.string(from: busiest.start)])
-            }
+            let figures = allTimeFigures(spend)
             if !figures.isEmpty {
                 allTime.append(block(.hairline))
                 allTime.append(block(.title) { $0.spans = [text(L10n.t("All time"), SidebarLook.paper, weight: 600)] })

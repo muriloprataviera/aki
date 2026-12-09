@@ -9,15 +9,12 @@
 import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
-import GioUnix from 'gi://GioUnix';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango';
-import Cairo from 'cairo';
 
-import {OPTICAL_SCALE, OUTLINES} from './glyphs.js';
-import {ICON_NAMES, drawIcon} from './icons.js';
+import {agentGlyph, appIcon, compactButton, icon, iconButton, label, rgba, run} from './ui.js';
 
 const APP_ID = 'ai.useaki.Aki.History';
 
@@ -100,80 +97,6 @@ function parseArgs(argv) {
     return out;
 }
 
-/** Runs `aki …` and gives its output. */
-function run(aki, args) {
-    return new Promise(resolve => {
-        const proc = Gio.Subprocess.new([aki, ...args], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
-        proc.communicate_utf8_async(null, null, (p, res) => {
-            try {
-                const [, out] = p.communicate_utf8_finish(res);
-                resolve(out ?? '');
-            } catch (e) {
-                resolve('');
-            }
-        });
-    });
-}
-
-function rgba(c) {
-    return `rgba(${c.r}, ${c.g}, ${c.b}, ${c.a ?? 1})`;
-}
-
-function label(text, classes = [], props = {}) {
-    const l = new Gtk.Label({label: text ?? '', xalign: 0, ...props});
-    for (const c of classes)
-        l.add_css_class(c);
-    return l;
-}
-
-/** Which outline draws each agent's mark (glyphs.js), as on the bar. */
-const OUTLINE = {claude: 'claude', codex: 'openai', gemini: 'gemini', grok: 'grok', cursor: 'cursor', opencode: 'opencode'};
-
-/** An agent's mark, in the text's colour (the Mac's AgentGlyphView). */
-function agentGlyph(agent, size, tooltip) {
-    const area = new Gtk.DrawingArea({content_width: size, content_height: size, valign: Gtk.Align.CENTER, tooltip_text: tooltip ?? null});
-    area.set_draw_func((a, cr) => {
-        const c = a.get_color();
-        cr.setSourceRGBA(c.red, c.green, c.blue, c.alpha);
-        const k = size * (OPTICAL_SCALE[agent] ?? 1);
-        cr.translate((size - k) / 2, (size - k) / 2);
-        cr.setFillRule(Cairo.FillRule.EVEN_ODD);
-        for (const loop of OUTLINES[OUTLINE[agent] ?? 'claude'] ?? []) {
-            cr.moveTo(loop[0][0] * k, loop[0][1] * k);
-            for (const [x, y] of loop.slice(1))
-                cr.lineTo(x * k, y * k);
-            cr.closePath();
-        }
-        cr.fill();
-    });
-    return area;
-}
-
-/** One of the bar's own icons (icons.js), in the text's colour; else the system's. */
-function icon(name, size, classes = []) {
-    let w;
-    if (ICON_NAMES.includes(name)) {
-        w = new Gtk.DrawingArea({content_width: size, content_height: size, valign: Gtk.Align.CENTER});
-        w.set_draw_func((a, cr) => {
-            const c = a.get_color();
-            cr.setSourceRGBA(c.red, c.green, c.blue, c.alpha);
-            drawIcon(cr, name, size / 2, size / 2, size);
-        });
-    } else {
-        w = new Gtk.Image({icon_name: name, pixel_size: size, valign: Gtk.Align.CENTER});
-    }
-    for (const c of classes)
-        w.add_css_class(c);
-    return w;
-}
-
-/** An app's own icon (the system's .desktop id), or nothing. */
-function appIcon(id, size) {
-    const info = id && GioUnix.DesktopAppInfo.new(`${id}.desktop`);
-    const icon = info?.get_icon();
-    return icon ? new Gtk.Image({gicon: icon, pixel_size: size, valign: Gtk.Align.CENTER}) : null;
-}
-
 /** A mark's picture, 34 × 24 with round corners, cut to fill (dimmed when done). */
 function thumbnail(path, done) {
     let pixbuf;
@@ -200,28 +123,6 @@ function thumbnail(path, done) {
         cr.paint();
     });
     return area;
-}
-
-/** A small dark pill (the Mac's compact settings button): an icon, a text, or both. */
-function compactButton(symbol, text, tooltip, onClick) {
-    const b = new Gtk.Button({has_frame: false, tooltip_text: tooltip, valign: Gtk.Align.CENTER});
-    const inner = new Gtk.Box({spacing: 5});
-    if (symbol)
-        inner.append(icon(symbol, 10));
-    if (text)
-        inner.append(new Gtk.Label({label: text}));
-    b.set_child(inner);
-    b.add_css_class('aki-compact');
-    b.connect('clicked', onClick);
-    return b;
-}
-
-function iconButton(name, tooltip, onClick) {
-    const b = new Gtk.Button({tooltip_text: tooltip, has_frame: false, valign: Gtk.Align.CENTER});
-    b.set_child(icon(name, 10));
-    b.add_css_class('aki-act');
-    b.connect('clicked', onClick);
-    return b;
 }
 
 class HistoryWindow {

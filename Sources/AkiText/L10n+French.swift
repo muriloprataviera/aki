@@ -1,6 +1,23 @@
 // French strings for Aki's interface (keys are the English text).
 extension L10n {
     static let french: [String: String] = [
+        "Aki is always on: the bar at the edge of your screen and the pin in the top bar. Press {mark} to mark, {history} for the history.": "Aki est toujours là : la barre au bord de l'écran et l'épingle dans la barre du haut. Appuyez sur {mark} pour marquer, {history} pour l'historique.",
+        "Aki's shortcuts in GNOME.": "Les raccourcis d'Aki dans GNOME.",
+        "Aki's windows change now; the bar and its menus the next time you log in.": "Les fenêtres d'Aki changent tout de suite ; la barre et ses menus à votre prochaine connexion.",
+        "Automatic follows the system's light or dark look. The accent marks what's chosen and what needs you; \"Aki\" is the brand's red.": "Automatique suit l'apparence claire ou sombre du système. L'accent marque ce qui est choisi et ce qui vous attend ; « Aki » est le rouge de la marque.",
+        "Drag the dots beside the settings button to slide the sidebar along its edge.": "Faites glisser les points à côté du bouton des réglages pour déplacer la barre le long de son bord.",
+        "Every screenshot you took to show someone, or an agent, is still on your computer. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "Chaque capture prise pour montrer quelque chose à quelqu'un, ou à un agent, est toujours sur votre ordinateur. Aki regarde sur le Bureau, dans Téléchargements et dans votre dossier de captures, et met les anciennes à la Corbeille (vous pouvez encore les récupérer).",
+        "Everything stays on this computer, in ~/.aki.": "Tout reste sur cet ordinateur, dans ~/.aki.",
+        "GNOME doesn't let an app see what's under the pointer: marking is always a picture of the screen, held still.": "GNOME ne laisse pas une app voir ce qui est sous le pointeur : marquer, c'est toujours une image figée de l'écran.",
+        "Just your week: Aki only reads what Claude Code and Codex already keep on this computer, so it needs no permission.": "Juste votre semaine : Aki lit seulement ce que Claude Code et Codex gardent déjà sur cet ordinateur, donc aucune autorisation n'est nécessaire.",
+        "Limit resets saved, all-time numbers and what you call most, asked of OpenAI with the sign-in Codex keeps on this computer. Off, Aki asks no server about your usage.": "Réinitialisations gardées, chiffres depuis le début et ce que vous appelez le plus, demandés à OpenAI avec la connexion que Codex garde sur cet ordinateur. Désactivé, Aki ne demande rien à aucun serveur sur votre usage.",
+        "No permission to give on Linux: the GNOME extension takes the pictures. Connect your agent and it's ready.": "Aucune autorisation à donner sur Linux : l'extension GNOME prend les images. Connectez votre agent et c'est prêt.",
+        "Not on Linux yet.": "Pas encore sur Linux.",
+        "On Linux, Aki reaches sessions in Orca's tabs; in other terminals the agent reads marks itself.": "Sur Linux, Aki atteint les sessions dans les onglets d'Orca ; dans les autres terminaux, l'agent lit les marques lui-même.",
+        "Starting…": "Démarrage…",
+        "System accent": "Accent du système",
+        "This computer's disk": "Disque de cet ordinateur",
+        "What Aki needs from your computer, and why.": "Ce dont Aki a besoin sur votre ordinateur, et pourquoi.",
         "%d moved to the Trash (%@): empty it to free the space.": "%d mises à la Corbeille (%@) : videz-la pour libérer l’espace.",
         "Every screenshot you took to show someone, or an agent, is still on your Mac. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "Chaque capture prise pour montrer quelque chose à quelqu’un, ou à un agent, est toujours sur votre Mac. Aki regarde le Bureau, Téléchargements et votre dossier de captures, et met les anciennes à la Corbeille (vous pouvez encore les récupérer).",
         "Everything: your limits at the edge of the screen, and marking things for your agents.": "Tout : vos limites au bord de l’écran et le marquage pour vos agents.",

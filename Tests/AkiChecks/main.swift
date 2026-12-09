@@ -748,5 +748,30 @@ check(SessionResume.command(.init(id: "abc", agent: .codex, title: nil, cwd: "/w
         == "cd '/w/it'\\''s' && codex resume abc",
       "History's resume: the agent's own command, from its folder")
 
+// Settings: every control a window draws is one the core can change, and every button one it knows.
+do {
+    let model = SettingsModel.build(SettingsModel.Inputs())
+    var unknown: [String] = []
+    func walk(_ items: [SettingsModel.Item]) {
+        for item in items {
+            if let key = item.key, item.disabled != true, item.kind != .shortcut, SettingsModel.writable[key] == nil {
+                unknown.append("key \(key)")
+            }
+            if let action = item.action, !SettingsModel.coreActions.contains(action), !SettingsModel.windowActions.contains(action),
+               !SettingsModel.actionPrefixes.contains(where: { action.hasPrefix($0) }) {
+                unknown.append("action \(action)")
+            }
+            if let action = item.action, action.hasPrefix("page:"), !model.pages.contains(where: { "page:" + $0.id == action }) {
+                unknown.append(action)
+            }
+        }
+    }
+    for page in model.pages { for section in page.sections { walk(section.items) } }
+    walk(model.footer)
+    check(unknown.isEmpty, "Settings: every key and action a window can use is the core's \(unknown)")
+    check(model.pages.map(\.id) == ["setup", "general", "appearance", "annotations", "keyboard", "agents", "claude", "codex", "usage", "terminals", "storage"],
+          "Settings: the Mac's pages, in its order")
+}
+
 print(failures == 0 ? "\nall checks passed" : "\n\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

@@ -1,7 +1,7 @@
 import Foundation
 
 /// The languages Aki speaks (the site's, plus Italian).
-public enum AppLanguage: String, CaseIterable, Identifiable {
+public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
     // The site's languages, in its order (Italian after them).
     case system, english, portuguese, spanish, french, german, japanese, chinese, korean, italian
     public var id: String { rawValue }

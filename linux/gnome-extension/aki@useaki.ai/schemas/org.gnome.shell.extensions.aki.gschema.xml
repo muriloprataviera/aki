@@ -5,6 +5,10 @@
       <default><![CDATA[['<Shift><Super>a']]]></default>
       <summary>Start marking</summary>
     </key>
+    <key name="history" type="as">
+      <default><![CDATA[['<Shift><Super>h']]]></default>
+      <summary>Open History</summary>
+    </key>
     <key name="aki-path" type="s">
       <default>''</default>
       <summary>The aki command (empty: ~/.local/bin/aki, then the PATH)</summary>

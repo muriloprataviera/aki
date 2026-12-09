@@ -9,61 +9,10 @@ import SwiftUI
 
 
 
-/// What a new mark comes with ticked: the text it covers, its crop, both or none.
-enum MarkContent: String, CaseIterable, Identifiable {
-    /// Text always; the crop only when what you marked looks visual.
-    case automatic, text, image, both, none
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .automatic: L10n.t("Automatic")
-        case .text: L10n.t("Text")
-        case .image: L10n.t("Crop")
-        case .both: L10n.t("Both")
-        case .none: L10n.t("None")
-        }
-    }
-}
+// The settings' options live in the core (AkiSidebar/SettingsOptions.swift); here only
+// what needs AppKit.
 
-/// What marking does under the pointer: outline the element there (a click marks
-/// it), or nothing, like the Mac's ⌘⇧4 (drag an area, click a point).
-enum MarkMode: String, CaseIterable, Identifiable {
-    case elements, picture
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .elements: L10n.t("Elements")
-        case .picture: L10n.t("Just a picture")
-        }
-    }
-}
-
-
-
-/// Light or dark: following the Mac, or fixed.
-enum AppTheme: String, CaseIterable, Identifiable {
-    case system, light, dark
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .system: L10n.t("Automatic")
-        case .light: L10n.t("Light")
-        case .dark: L10n.t("Dark")
-        }
-    }
-}
-
-/// The colour that marks things: Aki's red, the Mac's accent, or one of the system's.
-enum AccentChoice: String, CaseIterable, Identifiable {
-    case aki, system, blue, purple, pink, red, orange, yellow, green, graphite
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .aki: "Aki"
-        case .system: L10n.t("Mac's accent")
-        default: L10n.t(rawValue.capitalized)
-        }
-    }
+extension AccentChoice {
     /// The swatch (for .system, the Mac's current accent).
     var color: Color {
         switch self {
@@ -81,16 +30,7 @@ enum AccentChoice: String, CaseIterable, Identifiable {
     }
 }
 
-enum SurfaceStyle: String, CaseIterable, Identifiable {
-    case glass, darkGlass, solid
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .glass: L10n.t("Glass")
-        case .darkGlass: L10n.t("Dark glass")
-        case .solid: L10n.t("Solid")
-        }
-    }
+extension SurfaceStyle {
     /// Liquid Glass needs macOS 26; below that, and with Reduce Transparency, it's solid.
     var effective: SurfaceStyle {
         if #available(macOS 26.0, *), !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
@@ -100,33 +40,9 @@ enum SurfaceStyle: String, CaseIterable, Identifiable {
     }
 }
 
-enum AppPresence: String, CaseIterable, Identifiable {
-    case dock, menuBar, hidden
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .dock: L10n.t("Dock")
-        case .menuBar: L10n.t("Menu bar")
-        case .hidden: L10n.t("Neither")
-        }
-    }
+extension AppPresence {
     var activationPolicy: NSApplication.ActivationPolicy { self == .dock ? .regular : .accessory }
     var wantsStatusItem: Bool { self == .menuBar }
-}
-
-
-enum CardDetail: String, CaseIterable, Identifiable {
-    /// Just the terminals.
-    case compact
-    /// Terminals, today's numbers and the 30-day chart.
-    case full
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .compact: L10n.t("Terminals only")
-        case .full: L10n.t("Terminals and stats")
-        }
-    }
 }
 
 

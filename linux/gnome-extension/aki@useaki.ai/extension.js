@@ -42,6 +42,22 @@ const TEST_IFACE = `<node><interface name="ai.useaki.Aki.Test">
 </interface></node>`;
 
 export default class AkiExtension extends Extension {
+    /** Settings, its own window (settings.js), on one page when asked. A second call goes
+     * to the window already open. */
+    _openSettings(page) {
+        const aki = this._aki.path;
+        if (!aki)
+            return;
+        const args = ['gjs', '-m', GLib.build_filenamev([this.path, 'settings.js']), '--aki', aki];
+        if (page)
+            args.push('--page', page);
+        try {
+            Gio.Subprocess.new(args, Gio.SubprocessFlags.NONE);
+        } catch (e) {
+            logError(e, 'Aki settings');
+        }
+    }
+
     /** History, its own window (history.js): one session's marks, the sessions tab, or all.
      * A second call goes to the window already open. */
     _openHistory(id) {
@@ -77,7 +93,7 @@ export default class AkiExtension extends Extension {
             Main.panel.addToStatusArea(this.uuid, this._indicator);
             this._sidebar = new Sidebar(this._aki, this._marking, this._settings);
             this._sidebar.onHistory = id => this._openHistory(id);
-            this._sidebar.onSettings = () => this.openPreferences();
+            this._sidebar.onSettings = page => this._openSettings(page);
             // "Quit Aki": the extension turns itself off (Extensions brings it back).
             this._sidebar.onQuit = () => Main.extensionManager.disableExtension(this.uuid);
             if (this._testHooks) {
@@ -88,6 +104,8 @@ export default class AkiExtension extends Extension {
         this._aki.ensureServer();
         Main.wm.addKeybinding('mark', this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this._open());
+        Main.wm.addKeybinding('history', this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this._openHistory(null));
         if (GLib.getenv('AKI_SHELL_TEST') === '1') {
             this._testHooks = new TestHooks(this._marking);
             this._test = Gio.DBusExportedObject.wrapJSObject(TEST_IFACE, this._testHooks);
@@ -98,6 +116,7 @@ export default class AkiExtension extends Extension {
 
     disable() {
         Main.wm.removeKeybinding('mark');
+        Main.wm.removeKeybinding('history');
         this._indicator?.destroy();
         this._indicator = null;
         this._sidebar?.destroy();

@@ -1,6 +1,23 @@
 // Japanese strings for Aki's interface (keys are the English text).
 extension L10n {
     static let japanese: [String: String] = [
+        "Aki is always on: the bar at the edge of your screen and the pin in the top bar. Press {mark} to mark, {history} for the history.": "Aki は常に動いています。画面端のバーと、上部バーのピンです。{mark} でマーク、{history} で履歴を開きます。",
+        "Aki's shortcuts in GNOME.": "GNOME での Aki のショートカット。",
+        "Aki's windows change now; the bar and its menus the next time you log in.": "Aki のウインドウはすぐに切り替わります。バーとメニューは次回ログイン時に切り替わります。",
+        "Automatic follows the system's light or dark look. The accent marks what's chosen and what needs you; \"Aki\" is the brand's red.": "自動はシステムのライト／ダークに合わせます。アクセントは選択中のものと対応が必要なものを示します。「Aki」はブランドの赤です。",
+        "Drag the dots beside the settings button to slide the sidebar along its edge.": "設定ボタン横の点をドラッグすると、バーを端に沿って動かせます。",
+        "Every screenshot you took to show someone, or an agent, is still on your computer. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "誰かやエージェントに見せるために撮ったスクリーンショットは、まだコンピュータに残っています。Aki はデスクトップ、ダウンロード、スクリーンショットのフォルダを調べ、古いものをゴミ箱に移します（ゴミ箱から戻せます）。",
+        "Everything stays on this computer, in ~/.aki.": "すべてこのコンピュータの ~/.aki に保存されます。",
+        "GNOME doesn't let an app see what's under the pointer: marking is always a picture of the screen, held still.": "GNOME ではアプリがポインタの下にあるものを見られないため、マークは常に静止した画面の画像になります。",
+        "Just your week: Aki only reads what Claude Code and Codex already keep on this computer, so it needs no permission.": "今週の分だけ：Aki は Claude Code と Codex がこのコンピュータにすでに保存しているものを読むだけなので、許可は不要です。",
+        "Limit resets saved, all-time numbers and what you call most, asked of OpenAI with the sign-in Codex keeps on this computer. Off, Aki asks no server about your usage.": "保存された上限リセット、これまでの数値、よく呼ぶもの。Codex がこのコンピュータに保存しているサインインで OpenAI に問い合わせます。オフなら、Aki は使用状況についてどのサーバーにも問い合わせません。",
+        "No permission to give on Linux: the GNOME extension takes the pictures. Connect your agent and it's ready.": "Linux では許可は不要です。画像は GNOME 拡張機能が撮ります。エージェントを接続すれば準備完了です。",
+        "Not on Linux yet.": "Linux ではまだ使えません。",
+        "On Linux, Aki reaches sessions in Orca's tabs; in other terminals the agent reads marks itself.": "Linux では、Aki は Orca のタブにあるセッションに届けます。ほかのターミナルでは、エージェントが自分でマークを読みます。",
+        "Starting…": "起動中…",
+        "System accent": "システムのアクセント",
+        "This computer's disk": "このコンピュータのディスク",
+        "What Aki needs from your computer, and why.": "Aki がコンピュータに必要とするものと、その理由。",
         "%d moved to the Trash (%@): empty it to free the space.": "%d 件をゴミ箱へ移動（%@）：ゴミ箱を空にすると容量が空きます。",
         "Every screenshot you took to show someone, or an agent, is still on your Mac. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "誰かやエージェントに見せるために撮ったスクリーンショットは、まだ Mac に残っています。Aki はデスクトップ、ダウンロード、スクリーンショットのフォルダを調べ、古いものをゴミ箱に移します（ゴミ箱から戻せます）。",
         "Everything: your limits at the edge of the screen, and marking things for your agents.": "すべて：画面の端に使用上限、エージェントへのマーク。",

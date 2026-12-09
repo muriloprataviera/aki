@@ -1,6 +1,23 @@
 // Spanish strings for Aki's interface (keys are the English text).
 extension L10n {
     static let spanish: [String: String] = [
+        "Aki is always on: the bar at the edge of your screen and the pin in the top bar. Press {mark} to mark, {history} for the history.": "Aki siempre está activo: la barra en el borde de la pantalla y el alfiler en la barra superior. Pulsa {mark} para marcar, {history} para el historial.",
+        "Aki's shortcuts in GNOME.": "Los atajos de Aki en GNOME.",
+        "Aki's windows change now; the bar and its menus the next time you log in.": "Las ventanas de Aki cambian ya; la barra y sus menús, la próxima vez que inicies sesión.",
+        "Automatic follows the system's light or dark look. The accent marks what's chosen and what needs you; \"Aki\" is the brand's red.": "Automático sigue el aspecto claro u oscuro del sistema. El acento marca lo elegido y lo que te necesita; \"Aki\" es el rojo de la marca.",
+        "Drag the dots beside the settings button to slide the sidebar along its edge.": "Arrastra los puntos junto al botón de ajustes para deslizar la barra por su borde.",
+        "Every screenshot you took to show someone, or an agent, is still on your computer. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "Cada captura que hiciste para enseñar algo a alguien, o a un agente, sigue en tu ordenador. Aki busca en el Escritorio, en Descargas y en tu carpeta de capturas, y mueve las antiguas a la Papelera (puedes recuperarlas desde allí).",
+        "Everything stays on this computer, in ~/.aki.": "Todo se queda en este ordenador, en ~/.aki.",
+        "GNOME doesn't let an app see what's under the pointer: marking is always a picture of the screen, held still.": "GNOME no deja que una app vea lo que hay bajo el puntero: marcar es siempre una foto de la pantalla, quieta.",
+        "Just your week: Aki only reads what Claude Code and Codex already keep on this computer, so it needs no permission.": "Solo tu semana: Aki solo lee lo que Claude Code y Codex ya guardan en este ordenador, así que no necesita permisos.",
+        "Limit resets saved, all-time numbers and what you call most, asked of OpenAI with the sign-in Codex keeps on this computer. Off, Aki asks no server about your usage.": "Reinicios guardados, cifras de siempre y lo que más usas, pedidos a OpenAI con la sesión que Codex guarda en este ordenador. Desactivado, Aki no pregunta a ningún servidor por tu uso.",
+        "No permission to give on Linux: the GNOME extension takes the pictures. Connect your agent and it's ready.": "En Linux no hay permisos que dar: la extensión de GNOME hace las capturas. Conecta tu agente y listo.",
+        "Not on Linux yet.": "Aún no en Linux.",
+        "On Linux, Aki reaches sessions in Orca's tabs; in other terminals the agent reads marks itself.": "En Linux, Aki llega a las sesiones en las pestañas de Orca; en otras terminales, el agente lee las marcas por sí mismo.",
+        "Starting…": "Iniciando…",
+        "System accent": "Acento del sistema",
+        "This computer's disk": "Disco de este ordenador",
+        "What Aki needs from your computer, and why.": "Lo que Aki necesita de tu ordenador, y por qué.",
         "%d moved to the Trash (%@): empty it to free the space.": "%d movidas a la Papelera (%@): vacíala para liberar el espacio.",
         "Every screenshot you took to show someone, or an agent, is still on your Mac. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "Cada captura que hiciste para enseñar algo a alguien, o a un agente, sigue en tu Mac. Aki busca en el Escritorio, en Descargas y en tu carpeta de capturas, y mueve las antiguas a la Papelera (puedes recuperarlas desde allí).",
         "Everything: your limits at the edge of the screen, and marking things for your agents.": "Todo: tus límites en el borde de la pantalla y marcar cosas para tus agentes.",

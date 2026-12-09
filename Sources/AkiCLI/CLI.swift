@@ -78,6 +78,11 @@ public enum CLI {
 
     private static func run(_ invocation: Invocation) async throws {
         let arguments = invocation.arguments
+        // The language chosen in Settings (else the system's), for every text it prints.
+        let domain = ProcessInfo.processInfo.environment["AKI_PREFS_DOMAIN"] ?? "ai.useaki.Aki"
+        if let chosen = UserDefaults(suiteName: domain)?.string(forKey: "appLanguage"), let language = AppLanguage(rawValue: chosen) {
+            L10n.language = language
+        }
         switch arguments.first {
         case "list":
             let client = makeClient()
@@ -218,6 +223,9 @@ public enum CLI {
                 print("\(entry.agent.rawValue.padding(toLength: 7, withPad: " ", startingAt: 0)) \(when)  \(entry.title ?? "—")  ·  \(URL(filePath: entry.cwd).lastPathComponent)")
             }
             print("\(entries.count) conversations in 7 days (\(String(format: "%.2f", Date().timeIntervalSince(started))) s)")
+
+        case "settings":
+            await SettingsHost.run(Array(arguments.dropFirst()))
 
         case "history":
             await HistoryHost.run(Array(arguments.dropFirst()))

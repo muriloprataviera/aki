@@ -1,6 +1,23 @@
 // German strings for Aki's interface (keys are the English text).
 extension L10n {
     static let german: [String: String] = [
+        "Aki is always on: the bar at the edge of your screen and the pin in the top bar. Press {mark} to mark, {history} for the history.": "Aki ist immer an: die Leiste am Bildschirmrand und die Nadel in der oberen Leiste. Drücke {mark} zum Markieren, {history} für den Verlauf.",
+        "Aki's shortcuts in GNOME.": "Akis Tastenkürzel in GNOME.",
+        "Aki's windows change now; the bar and its menus the next time you log in.": "Akis Fenster ändern sich sofort; die Leiste und ihre Menüs bei der nächsten Anmeldung.",
+        "Automatic follows the system's light or dark look. The accent marks what's chosen and what needs you; \"Aki\" is the brand's red.": "Automatisch folgt dem hellen oder dunklen Erscheinungsbild des Systems. Der Akzent markiert, was gewählt ist und was dich braucht; „Aki“ ist das Rot der Marke.",
+        "Drag the dots beside the settings button to slide the sidebar along its edge.": "Zieh die Punkte neben dem Einstellungsknopf, um die Leiste an ihrem Rand zu verschieben.",
+        "Every screenshot you took to show someone, or an agent, is still on your computer. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "Jeder Screenshot, den du gemacht hast, um jemandem oder einem Agenten etwas zu zeigen, liegt noch auf deinem Computer. Aki sucht auf dem Schreibtisch, in Downloads und in deinem Screenshot-Ordner und legt die alten in den Papierkorb (dort kannst du sie zurückholen).",
+        "Everything stays on this computer, in ~/.aki.": "Alles bleibt auf diesem Computer, in ~/.aki.",
+        "GNOME doesn't let an app see what's under the pointer: marking is always a picture of the screen, held still.": "GNOME lässt keine App sehen, was unter dem Zeiger ist: Markieren ist immer ein angehaltenes Bild des Bildschirms.",
+        "Just your week: Aki only reads what Claude Code and Codex already keep on this computer, so it needs no permission.": "Nur deine Woche: Aki liest nur, was Claude Code und Codex schon auf diesem Computer speichern, und braucht deshalb keine Berechtigung.",
+        "Limit resets saved, all-time numbers and what you call most, asked of OpenAI with the sign-in Codex keeps on this computer. Off, Aki asks no server about your usage.": "Gesicherte Limit-Resets, Zahlen seit Beginn und was du am meisten aufrufst, bei OpenAI abgefragt mit der Anmeldung, die Codex auf diesem Computer speichert. Aus: Aki fragt keinen Server nach deiner Nutzung.",
+        "No permission to give on Linux: the GNOME extension takes the pictures. Connect your agent and it's ready.": "Unter Linux gibt es nichts zu erlauben: Die GNOME-Erweiterung macht die Bilder. Verbinde deinen Agenten, und es kann losgehen.",
+        "Not on Linux yet.": "Noch nicht unter Linux.",
+        "On Linux, Aki reaches sessions in Orca's tabs; in other terminals the agent reads marks itself.": "Unter Linux erreicht Aki Sitzungen in Orcas Tabs; in anderen Terminals liest der Agent die Markierungen selbst.",
+        "Starting…": "Startet…",
+        "System accent": "Systemakzent",
+        "This computer's disk": "Festplatte dieses Computers",
+        "What Aki needs from your computer, and why.": "Was Aki von deinem Computer braucht, und warum.",
         "%d moved to the Trash (%@): empty it to free the space.": "%d in den Papierkorb gelegt (%@): leere ihn, um den Platz freizugeben.",
         "Every screenshot you took to show someone, or an agent, is still on your Mac. Aki looks on the Desktop, in Downloads and in your screenshot folder, and moves the old ones to the Trash (you can still get them back from there).": "Jedes Bildschirmfoto, das du gemacht hast, um jemandem oder einem Agenten etwas zu zeigen, liegt noch auf deinem Mac. Aki sucht auf dem Schreibtisch, in Downloads und in deinem Bildschirmfoto-Ordner und legt die alten in den Papierkorb (dort kannst du sie zurückholen).",
         "Everything: your limits at the edge of the screen, and marking things for your agents.": "Alles: deine Limits am Bildschirmrand und Markieren für deine Agenten.",
