@@ -284,7 +284,7 @@ function layCard(cr, card) {
     const boxes = [];
     for (const [i, m] of kept.entries()) {
         y += i === 0 ? 0 : m.gap;
-        boxes.push({block: m.b, x: card.padding, y, w: inner, h: m.h});
+        boxes.push({block: m.b, x: card.padding, y, w: inner, h: m.h, second: secondZone(cr, m.b, inner, st)});
         y += m.h;
     }
     return {boxes, height: y + card.padding};
@@ -296,6 +296,20 @@ const LIVE = {pad: [4, 5], column: 20, gap: 8, lineGap: 3, eye: 24};
 function liveEnd(cr, b) {
     const pill = b.trailingText ? layoutSize(textLayout(cr, b.trailingText))[0] + 22 + 4 : LIVE.eye;
     return pill + (b.chosen ? 12 : 0);
+}
+
+/** Where an item's second click target (its eye, its "Show") sits, from the box's left. */
+function secondZone(cr, b, w, st) {
+    if (!b.secondAction)
+        return null;
+    if (b.live) {
+        const right = w - LIVE.pad[0] - (b.chosen ? 12 : 0);
+        const width = b.trailingText ? layoutSize(textLayout(cr, b.trailingText))[0] + 22 : LIVE.eye;
+        return [right - width, right];
+    }
+    const pad = b.action ? st.actionPadding : [0, 0];
+    const right = w - pad[0] - (b.chosen ? 12 : 0);
+    return [right - 24, right];
 }
 
 function itemParts(cr, b, w, st) {
@@ -636,7 +650,6 @@ function paintBlock(cr, box, st, hovered, target = null) {
             // Its eye: with the pointer on the line, or always when it's hidden; the
             // check of the chosen one after it.
             const right = x + w - pad[0] - (b.chosen ? 12 : 0);
-            box.second = [right - 24 - x, right - x];
             if (b.chosen) {
                 source(cr, st.paper);
                 drawIcon(cr, 'check', x + w - pad[0] - 4, y + h / 2, 8);
@@ -780,15 +793,12 @@ function paintLiveItem(cr, box, st, hovered, target) {
         const l = textLayout(cr, onEye ? b.trailingText.map(s => ({...s, color: st.ink})) : b.trailingText);
         const [tw, tlh] = layoutSize(l);
         const pw = tw + 22, ph = 20;
-        box.second = [right - pw - x, right - x];
         source(cr, st.paper, onEye ? 0.95 : 0.14);
         roundedRect(cr, right - pw, y + (h - ph) / 2, pw, ph, ph / 2);
         cr.fill();
         source(cr, onEye ? (st.ink) : st.paper);
         drawIcon(cr, b.trailingIcon ?? 'eye', right - pw + 10, y + h / 2, 8);
         drawLayout(cr, l, right - pw + 17, y + (h - tlh) / 2);
-    } else if (b.trailingIcon) {
-        box.second = [right - LIVE.eye - x, right - x];
     }
     if (!b.trailingText && hovered && b.trailingIcon) {
         // The eye shows with the pointer on the line.
@@ -930,10 +940,12 @@ export class Sidebar {
             expanded: s.expanded, hidden: s.hidden, cursor: s.cursor, frame: s.frame, input: s.input,
             shapes: s.shapes.map(x => x.id), card: s.card ? {id: s.card.id, blocks: s.card.blocks.map(b => b.kind)} : null,
             cardBox: this._card.visible ? [this._card.x, this._card.y, this._card.width, this._card.height] : null,
-            cardTargets: (this._cardBoxes ?? []).filter(b => b.block.action).map(b => ({
-                action: b.block.action, at: [Math.round(this._card.x + this._cardOrigin[0] + b.x + b.w / 2),
-                    Math.round(this._card.y + this._cardOrigin[1] + b.y + b.h / 2)],
-            })),
+            cardTargets: (this._cardBoxes ?? []).filter(b => b.block.action).flatMap(b => {
+                const [ox, oy] = [this._card.x + this._cardOrigin[0] + b.x, this._card.y + this._cardOrigin[1] + b.y + b.h / 2];
+                const line = {action: b.block.action, at: [Math.round(ox + b.w / 2), Math.round(oy)]};
+                // (An eye at its end: its own target.)
+                return b.second ? [line, {action: b.block.secondAction, at: [Math.round(ox + (b.second[0] + b.second[1]) / 2), Math.round(oy)]}] : [line];
+            }),
             centers: Object.fromEntries(s.shapes.filter(x => ['circle', 'pill', 'icon'].includes(x.kind))
                 .map(x => [x.id, [Math.round(s.frame.x + x.x), Math.round(s.frame.y + x.y)]])),
         };
@@ -1440,6 +1452,9 @@ export class Sidebar {
 
     _do(action) {
         switch (action.action) {
+        case 'notify':
+            Main.notify('Aki', action.text ?? '');
+            break;
         case 'mark':
             this._marking.open(action.id ?? null).catch(e => Main.notify('Aki', String(e.message ?? e)));
             break;

@@ -132,6 +132,8 @@ public enum MarkSave {
     public struct Delivery: Sendable, Equatable {
         public var reached: [String] = []
         public var held: [String] = []
+        /// Not typed: no tab found for it, or the typing broke off.
+        public var failed: [String] = []
 
         public init() {}
     }
@@ -170,10 +172,12 @@ public enum MarkSave {
             case .notFound:
                 // Nothing typed (no Orca, no tab yet): tried again with the held ones.
                 for mark in ids { _ = try? await store.update(mark, with: ["delivery_held": .bool(true)]) }
+                result.failed.append(id)
                 continue
             case .failed:
                 // Some of it may be in the box already: not repeated by itself.
                 for mark in ids { _ = try? await store.update(mark, with: ["delivery_held": .null, "delivery_failed": .bool(true)]) }
+                result.failed.append(id)
                 continue
             }
             let now = ISO8601DateFormatter().string(from: Date())

@@ -20,6 +20,8 @@ enum SidebarHost {
         case usage([UsageLimits])
         case preferences(SidebarPreferences)
         case delivery([String: DeliveryState], [String: DeliverWindow])
+        /// Words for the shell to show (a send that didn't go).
+        case notice(String)
         case tick
         case end
     }
@@ -228,6 +230,8 @@ enum SidebarHost {
                 }
             case .usage(let list):
                 session.update { $0.usage = list }
+            case .notice(let words):
+                actions = [SidebarAction("notify", text: words)]
             case .delivery(let states, let waits):
                 session.update {
                     $0.delivery = states
@@ -425,7 +429,8 @@ actor Courier {
     private var deliverAt: [String: DeliverWindow] = [:]
     private var sending: Set<String> = []
     private var sendAfter: Set<String> = []
-    private var waits: [String: Task<Void, Never>] = [:]
+    /// Each session's wait, with a token of its own: an older one never clears a newer.
+    private var waits: [String: (token: UUID, task: Task<Void, Never>)] = [:]
 
     init(store: AnnotationStore, feed: AsyncStream<SidebarHost.Event>.Continuation, live: Bool) {
         self.store = store
@@ -442,7 +447,7 @@ actor Courier {
     /// "Send now": straight into each session's tab, busy or not.
     func now(_ ids: [String]) async {
         for id in ids {
-            waits[id]?.cancel()
+            waits[id]?.task.cancel()
             waits[id] = nil
             deliverAt[id] = nil
         }
@@ -455,31 +460,38 @@ actor Courier {
     func later(_ ids: [String], auto: Bool, wait: Double) {
         guard auto else { return }
         for id in ids {
-            waits[id]?.cancel()
+            waits[id]?.task.cancel()
+            let token = UUID()
             deliverAt[id] = DeliverWindow(start: Date(), end: Date().addingTimeInterval(wait))
-            waits[id] = Task { [weak self] in
+            let task = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(wait))
                 while let self, !Task.isCancelled {
-                    guard let terminal = await self.terminals().first(where: { $0.id == id }), terminal.undelivered > 0 else { break }
+                    let terminal = await self.terminals().first(where: { $0.id == id })
+                    // Started over (new marks) or sent by hand meanwhile.
+                    if Task.isCancelled { return }
+                    guard let terminal, terminal.undelivered > 0 else { break }
                     // (Asking you something: not until you've answered.)
                     if terminal.state != .working, terminal.state != .shell, terminal.state != .waiting {
-                        await self.ended(id)
+                        guard await self.ended(id, token) else { return }
                         await self.send(id)
                         return
                     }
                     try? await Task.sleep(for: .seconds(2))
                 }
-                await self?.ended(id)
+                if !Task.isCancelled { _ = await self?.ended(id, token) }
             }
+            waits[id] = (token, task)
         }
         publish()
     }
 
-    private func ended(_ id: String) {
-        guard waits[id] != nil else { return }
+    /// The wait `token` is over: false when a newer one took its place.
+    private func ended(_ id: String, _ token: UUID) -> Bool {
+        guard waits[id]?.token == token else { return false }
         waits[id] = nil
         deliverAt[id] = nil
         publish()
+        return true
     }
 
     private func send(_ id: String) async {
@@ -492,7 +504,9 @@ actor Courier {
             sendAfter.remove(id)
             if live {
                 let result = await MarkSave.deliver(to: [id], store: store, aki: selfCommand)
-                delivery[id] = result.reached.contains(id) ? .sent : result.held.contains(id) ? .held : .failed
+                // (Nothing left to send, or another Aki sending it: no word on the button.)
+                delivery[id] = result.reached.contains(id) ? .sent : result.held.contains(id) ? .held
+                    : result.failed.contains(id) ? .failed : nil
             } else {
                 try? await Task.sleep(for: .seconds(1))
                 delivery[id] = .sent
@@ -500,6 +514,12 @@ actor Courier {
         } while sendAfter.contains(id)
         sending.remove(id)
         publish()
+        // Not sent: said aloud too, the card may be closed (the bar has no other sign yet).
+        if let state = delivery[id], state == .failed || state == .held {
+            let name = await live ? terminals().first { $0.id == id }?.name : nil
+            feed.yield(.notice(L10n.t(state == .held ? "It's asking you something: answer it first" : "Couldn't find its tab")
+                + (name.map { " · \($0)" } ?? "")))
+        }
         if live { feed.yield(.terminals(await terminals())) }
         // How it went, shown for three seconds (unless another send starts meanwhile).
         let shown = delivery[id]
