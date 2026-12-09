@@ -506,7 +506,7 @@ extension L10n {
         "Double-click a ring to open that session's tab.": "连按圆环即可打开该会话的标签页。",
         "Double-click a ring to bring this app forward.": "连按圆环即可将此 App 置于前台。",
         "Also running agents": "其他运行智能体的 App",
-        "Open the folder": "打开文件夹", "Open in terminal": "在终端中打开",
+        "Its terminal isn’t open in Orca.": "它的终端没有在 Orca 中打开。", "Open the folder": "打开文件夹", "Open in terminal": "在终端中打开",
         "Show all": "全部显示",
         "waiting for you": "等待你操作",
         "running a command": "正在运行命令",

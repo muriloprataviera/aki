@@ -10,7 +10,7 @@ import Shell from 'gi://Shell';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {Aki} from './aki.js';
+import {Aki, _} from './aki.js';
 import {Indicator} from './indicator.js';
 import {Marking} from './marking.js';
 import {Sidebar} from './sidebar.js';
@@ -30,7 +30,8 @@ const TEST_IFACE = `<node><interface name="ai.useaki.Aki.Test">
   <method name="Pointer"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
   <method name="Leave"/>
   <method name="PointerClick"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
-  <method name="Terminals"><arg type="s" direction="in"/></method>
+  <method name="Perform"><arg type="s" direction="in"/></method>
+  <method name="RightClick"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
   <method name="OpenMenu"/>
   <method name="PickAt"><arg type="d" direction="in"/><arg type="d" direction="in"/><arg type="s" direction="out"/></method>
   <method name="RealMove"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
@@ -52,7 +53,9 @@ export default class AkiExtension extends Extension {
                 return;
             this._indicator = new Indicator(this, this._marking);
             Main.panel.addToStatusArea(this.uuid, this._indicator);
-            this._sidebar = new Sidebar(this._aki, this._marking);
+            this._sidebar = new Sidebar(this._aki, this._marking, this._settings);
+            this._sidebar.onHistory = () => Main.notify('Aki', _('History'));
+            this._sidebar.onSettings = () => this.openPreferences();
             if (this._testHooks) {
                 this._testHooks.sidebar = this._sidebar;
                 this._testHooks.indicator = this._indicator;
@@ -209,23 +212,24 @@ class TestHooks {
 
     /** The pointer at (x, y) on the sidebar, as if it moved there. */
     Pointer(x, y) {
-        this.sidebar?._pointer(x, y);
+        this.sidebar?.move(x, y);
     }
 
     Leave() {
-        this.sidebar?._expand(false);
+        this.sidebar?.leave();
     }
 
     PointerClick(x, y) {
-        this.sidebar?._pointer(x, y);
-        this.sidebar?._click(x, y);
+        this.sidebar?.click(x, y);
     }
 
-    /** Sessions given by the test (a JSON array, as `aki terminals --watch` prints them). */
-    Terminals(json) {
-        this.sidebar?._watcher?.force_exit();
-        this.sidebar._stopped = true;
-        this.sidebar?.setTerminals(JSON.parse(json));
+    RightClick(x, y) {
+        this.sidebar?.click(x, y, 3);
+    }
+
+    /** A card's or the menu's action, by its key. */
+    Perform(key) {
+        this.sidebar?.perform(key);
     }
 
     ShotAsync([path], invocation) {

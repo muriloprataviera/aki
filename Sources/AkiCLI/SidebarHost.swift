@@ -20,11 +20,66 @@ enum SidebarHost {
         case end
     }
 
+    /// `AKI_SIDEBAR_FIXTURE=file.json`: made-up sessions and limits instead of yours, and
+    /// nothing done for real (marks aren't sent nor resolved): for tests and screenshots.
+    /// `AKI_PREFS_DOMAIN`: the settings kept apart from yours.
+    struct Fixture: Decodable {
+        struct Session: Decodable {
+            var id: String
+            var agent: String?
+            var name: String
+            var worktree: String
+            var branch: String?
+            var state: String?
+            var lastMessage: String?
+            var pending: [String]?
+            var undelivered: Int?
+            var minutesAgo: Double?
+        }
+        struct Usage: Decodable {
+            var agent: String
+            var week: Int?
+            var weekResetsInHours: Double?
+            var fiveHour: Int?
+            var fiveHourResetsInMinutes: Double?
+        }
+        var sessions: [Session]
+        var usage: [Usage]?
+        var destination: String?
+
+        func terminals(now: Date) -> [AgentTerminal] {
+            sessions.map {
+                AgentTerminal.sample(
+                    id: $0.id, agent: $0.agent.flatMap(AgentSession.Agent.init(rawValue:)) ?? .claude, name: $0.name,
+                    worktree: $0.worktree, branch: $0.branch, state: $0.state.flatMap(AgentTerminal.State.init(rawValue:)) ?? .idle,
+                    lastMessage: $0.lastMessage, pendingComments: $0.pending ?? [], undelivered: $0.undelivered ?? 0,
+                    updatedAt: now.addingTimeInterval(-60 * ($0.minutesAgo ?? 1)))
+            }
+        }
+
+        func limits(now: Date) -> [UsageLimits] {
+            (usage ?? []).compactMap { u in
+                guard let agent = AgentSession.Agent(rawValue: u.agent) else { return nil }
+                return UsageLimits(
+                    agent: agent,
+                    fiveHour: u.fiveHour.map { .init(percent: $0, resets: now.addingTimeInterval(60 * (u.fiveHourResetsInMinutes ?? 90))) },
+                    week: u.week.map { .init(percent: $0, resets: now.addingTimeInterval(3600 * (u.weekResetsInHours ?? 100))) },
+                    updated: now.addingTimeInterval(-120))
+            }
+        }
+    }
+
     static func run() async {
+        let env = ProcessInfo.processInfo.environment
+        let domain = env["AKI_PREFS_DOMAIN"] ?? SidebarPreferences.domain
+        let fixture = env["AKI_SIDEBAR_FIXTURE"].flatMap { try? Data(contentsOf: URL(filePath: $0)) }
+            .flatMap { try? JSONDecoder().decode(Fixture.self, from: $0) }
         var inputs = SidebarInputs()
-        inputs.preferences = SidebarPreferences.load()
+        var onDisk = SidebarPreferences.load(from: UserDefaults(suiteName: domain))
+        inputs.preferences = onDisk
+        inputs.destination = fixture?.destination
         let session = SidebarSession(inputs: inputs)
-        session.onPreferences = { new, old in new.save(over: old) }
+        session.onPreferences = { new, old in new.save(over: old, to: UserDefaults(suiteName: domain)) }
         let store = AnnotationStore(directory: AkiHome.default.url)
         let (events, feed) = AsyncStream<Event>.makeStream()
 
@@ -35,6 +90,10 @@ enum SidebarHost {
         }
         // The sessions every 3 s (as the Mac's sidebar), the limits every minute, the
         // settings every 2 s (the Settings window may change them), time for the folds.
+        if let fixture {
+            feed.yield(.terminals(fixture.terminals(now: Date())))
+            feed.yield(.usage(fixture.limits(now: Date())))
+        } else {
         Task.detached {
             while true {
                 let pending = await store.list(.init(status: "pending")).annotations
@@ -54,18 +113,23 @@ enum SidebarHost {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
+        }
         Task.detached {
             while true {
                 try? await Task.sleep(for: .seconds(2))
-                feed.yield(.preferences(SidebarPreferences.load()))
+                feed.yield(.preferences(SidebarPreferences.load(from: UserDefaults(suiteName: domain))))
             }
         }
+        // The clock: each minute (sessions go to rest, the limits' times run down) and at the
+        // session's next deadline (a fold, a card going); nothing in between.
         Task.detached {
             while true {
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(for: .seconds(60))
                 feed.yield(.tick)
             }
         }
+        var wake: Task<Void, Never>?
+        var wakeAt: Date?
 
         var last = ""
         var minute = 0
@@ -79,7 +143,12 @@ enum SidebarHost {
             case .usage(let list):
                 session.update { $0.usage = list }
             case .preferences(let prefs):
-                if prefs != session.inputs.preferences { session.update { $0.preferences = prefs } }
+                // Only a change on disk (the Settings window's, another Aki's): never undoes
+                // what this bar is doing (a drag not saved yet).
+                if prefs != onDisk {
+                    onDisk = prefs
+                    session.update { $0.preferences = prefs }
+                }
             case .tick:
                 session.tick()
                 // Sessions go to rest by the clock, the limits' times run down: looked at each minute.
@@ -89,7 +158,17 @@ enum SidebarHost {
                     session.update { $0.now = Date() }
                 }
             case .line(let line):
-                actions = await handle(line, session: session, store: store)
+                actions = await handle(line, session: session, store: store, live: fixture == nil)
+            }
+            if let next = session.nextDeadline, next != wakeAt {
+                wakeAt = next
+                wake?.cancel()
+                wake = Task.detached {
+                    try? await Task.sleep(for: .seconds(max(0.01, next.timeIntervalSinceNow)))
+                    if !Task.isCancelled { feed.yield(.tick) }
+                }
+            } else if session.nextDeadline == nil {
+                wakeAt = nil
             }
             for action in actions { emit(["do": action]) }
             let scene = encode(["scene": session.scene])
@@ -101,7 +180,7 @@ enum SidebarHost {
         }
     }
 
-    private static func handle(_ line: String, session: SidebarSession, store: AnnotationStore) async -> [SidebarAction] {
+    private static func handle(_ line: String, session: SidebarSession, store: AnnotationStore, live: Bool) async -> [SidebarAction] {
         guard let data = line.data(using: .utf8),
             let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return [] }
@@ -140,9 +219,14 @@ enum SidebarHost {
         // What the core does itself; the rest goes to the shell.
         var forShell: [SidebarAction] = []
         for action in actions {
-            switch action.action {
+            switch live ? action.action : "" {
             case "deliver":
                 if let id = action.id { _ = await MarkSave.deliver(to: [id], store: store, aki: selfCommand) }
+            case "open":
+                // Its Orca tab; a session elsewhere (no tab): the shell decides.
+                if let id = action.id, let terminal = session.inputs.terminals.first(where: { $0.id == id }),
+                    OrcaDelivery.show(terminal) { continue }
+                forShell.append(action)
             case "resolve":
                 if let id = action.id, let terminal = session.inputs.terminals.first(where: { $0.id == id }) {
                     let now = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(Date())

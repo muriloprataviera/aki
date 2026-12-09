@@ -611,3 +611,17 @@ extension AgentSession.Agent {
         }
     }
 }
+
+extension AgentTerminal {
+    /// A made-up session (tests, and `aki sidebar`'s fixture mode for screenshots).
+    public static func sample(id: String, agent: AgentSession.Agent = .claude, name: String, worktree: String,
+                              branch: String? = nil, state: State = .idle, lastMessage: String? = nil,
+                              pendingComments: [String] = [], undelivered: Int = 0, updatedAt: Date? = nil,
+                              inOrca: Bool = true) -> AgentTerminal {
+        AgentTerminal(
+            id: id, agent: agent, pid: 0, name: name, named: true, worktree: worktree, branch: branch, state: state,
+            lastMessage: lastMessage, pending: pendingComments.count, pendingComments: pendingComments,
+            pendingIDs: pendingComments.indices.map { "aki_sample_\(id)_\($0)" }, updatedAt: updatedAt,
+            undelivered: undelivered, orcaHandle: inOrca ? "sample" : nil)
+    }
+}

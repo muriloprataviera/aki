@@ -91,6 +91,8 @@ public struct SidebarPreferences: Equatable, Sendable {
     public static func load(from defaults: UserDefaults? = UserDefaults(suiteName: domain)) -> SidebarPreferences {
         var p = SidebarPreferences()
         guard let defaults else { return p }
+        // What another process wrote meanwhile (the Settings window, the Mac app).
+        defaults.synchronize()
         func value<T: RawRepresentable>(_ key: String, _ fallback: T) -> T where T.RawValue == String {
             defaults.string(forKey: key).flatMap(T.init(rawValue:)) ?? fallback
         }

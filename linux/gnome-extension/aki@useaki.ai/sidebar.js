@@ -1,181 +1,44 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The sidebar (the Mac app's): a red pill at the bottom of the screen that opens, under
-// the pointer, into a bar with a ring per agent session; a session's card on hover, and
-// a click on its ring marks the screen for it.
-//
-// Measurements and shapes follow the Mac app's SidebarLayout and EdgeShape, which take
-// them from Codenotch (MIT, Copyright (c) 2026 Vinz, https://github.com/vinzdg/codenotch).
-// Only the bottom edge and the "card" shape (the Mac's defaults) are drawn here.
+// The sidebar, drawn. Everything it shows and does comes from Aki's core, the same as
+// on the Mac: `aki sidebar` gets the pointer and sends back the scene (rings, buttons,
+// card, all with their measures and colours) and what to do. This file only draws the
+// scene with Cairo, forwards the pointer, and does what only GNOME can (marking, a
+// menu, the clipboard, a folder).
 
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
+import PangoCairo from 'gi://PangoCairo';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {_} from './aki.js';
 import {OPTICAL_SCALE, OUTLINES} from './glyphs.js';
+import {drawIcon} from './icons.js';
 
-// MARK: Look (AkiPalette, dark)
+/** Which outline draws each agent's mark (glyphs.js). */
+const OUTLINE = {claude: 'claude', codex: 'openai', gemini: 'gemini', grok: 'grok', cursor: 'cursor', opencode: 'opencode'};
 
-const PAPER = [243, 239, 230];
-const INK = [17, 17, 17];
-const RED = [255, 59, 31];
-const SECONDARY = [163, 158, 147];
-const LINE = [42, 42, 42];
-/** How full a limit is (the Mac's bands, after Codenotch's): green, yellow, orange, red. */
-const BANDS = {green: [0, 224, 122], yellow: [242, 230, 0], orange: [255, 140, 0], red: RED};
-
-const AGENTS = {
-    claude: {outline: 'claude', working: [217, 119, 87], fill: [217, 119, 87], glyph: [255, 255, 255]},
-    codex: {outline: 'openai', working: [107, 125, 255], fill: [255, 255, 255], glyph: [0, 0, 0]},
-    gemini: {outline: 'gemini', working: [66, 133, 245], fill: [66, 133, 245], glyph: [255, 255, 255]},
-    grok: {outline: 'grok', working: [140, 153, 255], fill: [255, 255, 255], glyph: [0, 0, 0]},
-    cursor: {outline: 'cursor', working: [140, 153, 255], fill: [255, 255, 255], glyph: [0, 0, 0]},
-    opencode: {outline: 'opencode', working: [140, 153, 255], fill: [46, 46, 51], glyph: [255, 255, 255]},
+/** The cursors the core asks for, as GNOME names them. */
+const CURSORS = {
+    'default': ['DEFAULT'], 'pointer': ['POINTER'], 'grab': ['GRAB', 'MOVE'], 'grabbing': ['GRABBING', 'MOVE'],
+    'resize-nwse': ['NWSE_RESIZE', 'SE_RESIZE'], 'resize-nesw': ['NESW_RESIZE', 'NE_RESIZE'],
 };
 
-const STATE_WORDS = {
-    waiting: 'waiting for you', working: 'working', shell: 'running a command', listening: 'listening', idle: 'idle',
-};
+const PAPER = {r: 243, g: 239, b: 230, a: 1};
 
-function css(rgb, alpha = 1) {
-    return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+// MARK: Painting
+
+function source(cr, c, alpha = 1) {
+    cr.setSourceRGBA(c.r / 255, c.g / 255, c.b / 255, c.a * alpha);
 }
 
-function source(cr, rgb, alpha = 1) {
-    cr.setSourceRGBA(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, alpha);
-}
-
-// MARK: Layout (SidebarLayout, bottom edge)
-
-const M = {
-    ringMargin: 13, cornerRadius: 29.6, curlRadius: 38.7, padTop: 26.1, padBottom: 18.8, cellSpacing: 31.4,
-    pillDepth: 9.8, pillLength: 79, wakeDepth: 33.8, ring: 44, trackStroke: 5.8, progressStroke: 3, glyph: 17.3,
-    cardWidth: 225.6, cardRadius: 18.6, cardPadding: 12, tailGap: 10.5, bleed: 2, labelGap: 5, labelHeight: 25,
-    labelFont: 10,
-};
-/** The Mac's default size ("small"). */
-const SIZE = 0.8;
-
-/** Past five rings, everything shrinks a little per ring so the bar doesn't run off. */
-function density(rings) {
-    return rings <= 5 ? 1 : Math.max(0.66, 5 / rings * 1.04);
-}
-
-/**
- * Every position in the sidebar, in the panel's own coordinates: `along` the bottom edge
- * from the panel's left, `depth` up from the panel's bottom (which sits `bleed` under the
- * screen). The drawing and the pointer both use it, so they never disagree.
- */
-export class Layout {
-    constructor(count, scale) {
-        this.count = Math.max(count, 1);
-        this.scale = scale;
-        const s = v => v * scale;
-        this.ring = s(M.ring);
-        this.stack = s(M.ring) + s(M.labelGap + M.labelHeight);
-        this.depth = 2 * s(M.ringMargin) + this.stack;
-        this.cellAlong = s(M.ring);
-        this.curl = s(M.curlRadius);
-        this.corner = s(M.cornerRadius);
-        this.spacing = s(M.cellSpacing);
-        this.pad = s(M.padTop + M.padBottom) / 2;
-        this.step = this.cellAlong + this.spacing;
-        this.bodyLength = 2 * this.curl + 2 * this.pad + this.count * this.cellAlong + (this.count - 1) * this.spacing;
-        // Room past the ends for the corner buttons.
-        this.margin = s(40);
-        this.bodyStart = this.margin;
-        this.width = this.bodyLength + 2 * this.margin;
-        this.height = M.bleed + this.depth + s(20);
-        this.floating = s(6);
-    }
-
-    s(v) {
-        return v * this.scale;
-    }
-
-    /** Panel coordinates of a point given along and in depth. */
-    point(along, depth) {
-        return [along, this.height - depth];
-    }
-
-    /** The card shape's box (expanded) or the pill's (folded), in panel coordinates. */
-    bodyBox(expanded) {
-        if (expanded) {
-            const a0 = this.bodyStart + this.curl, a1 = this.bodyStart + this.bodyLength - this.curl;
-            return {x: a0, y: this.height - (M.bleed + this.depth), width: a1 - a0, height: M.bleed + this.depth - this.floating, radius: Math.min(this.corner, (a1 - a0) / 2)};
-        }
-        const center = this.bodyStart + this.bodyLength / 2;
-        const half = this.s(M.pillLength) / 2 - this.s(6);
-        const depth = M.bleed + this.s(M.pillDepth);
-        return {x: center - half, y: this.height - depth, width: 2 * half, height: depth, radius: this.s(M.pillDepth) / 2};
-    }
-
-    /** Where the folded pill listens for the pointer: deeper and longer than the pill. */
-    get wakeBox() {
-        const center = this.bodyStart + this.bodyLength / 2;
-        const half = this.s(M.pillLength) + 24;
-        return {x: center - half, y: this.height - (M.bleed + M.wakeDepth), width: 2 * half, height: M.bleed + M.wakeDepth};
-    }
-
-    cellAlongCenter(i) {
-        return this.bodyStart + this.curl + this.pad + i * this.step + this.cellAlong / 2;
-    }
-
-    /** The ring's centre: the top of the cell's stack, its name under it. */
-    ringCenter(i) {
-        const stackTop = M.bleed + this.depth / 2 + this.stack / 2;
-        return this.point(this.cellAlongCenter(i), stackTop - this.ring / 2);
-    }
-
-    labelTop(i) {
-        return this.ringCenter(i)[1] + this.ring / 2 + this.s(M.labelGap);
-    }
-
-    cellIndex(x) {
-        const i = Math.floor((x - (this.bodyStart + this.curl + this.pad - this.spacing / 2)) / this.step);
-        return i >= 0 && i < this.count ? i : null;
-    }
-
-    /** The card's own corners: centre and radius of each round corner. */
-    cardCorner(start, outer) {
-        const box = this.bodyBox(true);
-        const r = box.radius;
-        const along = start ? box.x + r : box.x + box.width - r;
-        const y = outer ? box.y + r : box.y + box.height - r;
-        return {x: along, y, r};
-    }
-
-    /** The end buttons: past the card's end, one above the other. */
-    orbCenter(start, outer) {
-        const box = this.bodyBox(true);
-        const along = start ? box.x - this.s(32) : box.x + box.width + this.s(32);
-        const middle = M.bleed + this.depth / 2 + this.s(3);
-        const inner = Math.max(middle + this.s(4) - this.s(22), M.bleed + this.s(19));
-        return this.point(along, outer ? inner + this.s(44) : inner);
-    }
-
-    /** One end of the card, where its buttons wake. */
-    endZone(start) {
-        const box = this.bodyBox(true);
-        const a0 = start ? box.x - this.s(55) : box.x + box.width - this.curl * 0.6;
-        const a1 = start ? box.x + this.curl * 0.6 : box.x + box.width + this.s(55);
-        return {x: a0, y: box.y - this.s(10), width: a1 - a0, height: this.height - box.y + this.s(10)};
-    }
-}
-
-function inside(box, x, y) {
-    return x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height;
-}
-
-// MARK: Drawing
-
-function roundedRect(cr, box) {
-    const {x, y, width: w, height: h} = box;
-    const r = Math.min(box.radius, w / 2, h / 2);
+function roundedRect(cr, x, y, w, h, r) {
+    r = Math.max(0, Math.min(r, w / 2, h / 2));
     cr.newSubPath();
     cr.arc(x + w - r, y + r, r, -Math.PI / 2, 0);
     cr.arc(x + w - r, y + h - r, r, 0, Math.PI / 2);
@@ -184,10 +47,8 @@ function roundedRect(cr, box) {
     cr.closePath();
 }
 
-/** An agent's mark, `size` wide, centred on (cx, cy). */
-export function drawGlyph(cr, agent, cx, cy, size, rgb, alpha = 1) {
-    const look = AGENTS[agent] ?? AGENTS.claude;
-    const loops = OUTLINES[look.outline] ?? [];
+function glyph(cr, agent, cx, cy, size) {
+    const loops = OUTLINES[OUTLINE[agent] ?? 'claude'] ?? [];
     const k = size * (OPTICAL_SCALE[agent] ?? 1);
     cr.save();
     cr.translate(cx - k / 2, cy - k / 2);
@@ -198,17 +59,190 @@ export function drawGlyph(cr, agent, cx, cy, size, rgb, alpha = 1) {
             cr.lineTo(x * k, y * k);
         cr.closePath();
     }
-    source(cr, rgb, alpha);
     cr.fill();
     cr.restore();
 }
 
-function area(width, height, paint) {
-    const actor = new St.DrawingArea({width, height});
+/** The system's interface font (its family only: sizes come from the scene). */
+function uiFamily() {
+    try {
+        const name = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'}).get_string('font-name');
+        return Pango.FontDescription.from_string(name).get_family() ?? 'Sans';
+    } catch (e) {
+        return 'Sans';
+    }
+}
+const FAMILY = uiFamily();
+
+function hex(c) {
+    const h = v => Math.round(v).toString(16).padStart(2, '0');
+    return `#${h(c.r)}${h(c.g)}${h(c.b)}`;
+}
+
+/** Spans as Pango markup: each its size (pixels), weight, colour, tracking. */
+function markup(spans, alpha = 1) {
+    return (spans ?? []).map(s => {
+        const family = s.mono ? 'monospace ' : `${FAMILY} `;
+        const tracking = s.tracking ? ` letter_spacing="${Math.round(s.tracking * Pango.SCALE)}"` : '';
+        const a = Math.round(Math.max(0, Math.min(1, s.color.a * alpha)) * 100);
+        return `<span font_desc="${family}${s.size}px" weight="${s.weight}" foreground="${hex(s.color)}" fgalpha="${Math.max(a, 1)}%"${tracking}>${GLib.markup_escape_text(s.text, -1)}</span>`;
+    }).join('');
+}
+
+function textLayout(cr, spans, {width = -1, maxLines = 1, align = 'left', alpha = 1} = {}) {
+    const layout = PangoCairo.create_layout(cr);
+    layout.set_markup(markup(spans, alpha), -1);
+    if (width > 0)
+        layout.set_width(Math.round(width * Pango.SCALE));
+    layout.set_ellipsize(Pango.EllipsizeMode.END);
+    if (maxLines > 1) {
+        layout.set_wrap(Pango.WrapMode.WORD_CHAR);
+        layout.set_height(-maxLines);
+    } else {
+        layout.set_height(-1);
+    }
+    layout.set_alignment({left: Pango.Alignment.LEFT, center: Pango.Alignment.CENTER, right: Pango.Alignment.RIGHT}[align] ?? Pango.Alignment.LEFT);
+    return layout;
+}
+
+function layoutSize(layout) {
+    const [, logical] = layout.get_pixel_extents();
+    return [logical.width, logical.height];
+}
+
+function drawLayout(cr, layout, x, y) {
+    cr.moveTo(x, y);
+    PangoCairo.show_layout(cr, layout);
+}
+
+/** One shape of the scene (SceneShape in Aki's core), in panel coordinates. */
+function paintShape(cr, s) {
+    const alpha = s.opacity ?? 1;
+    cr.save();
+    if ((s.scale !== undefined && s.scale !== 1) || s.rotate) {
+        const [px, py] = s.pivot ?? [s.x, s.y];
+        cr.translate(px, py);
+        if (s.rotate)
+            cr.rotate(s.rotate * Math.PI / 180);
+        if (s.scale !== undefined)
+            cr.scale(s.scale, s.scale);
+        cr.translate(-px, -py);
+    }
+    const finish = () => {
+        if (s.shadow) {
+            cr.save();
+            cr.translate(0, s.shadow.y ?? 0);
+            cr.setLineWidth((s.lineWidth ?? 0) + s.shadow.radius);
+            source(cr, s.shadow.color, alpha * 0.6);
+            cr.strokePreserve();
+            cr.restore();
+        }
+        if (s.fill) {
+            source(cr, s.fill, alpha);
+            if (s.stroke)
+                cr.fillPreserve();
+            else
+                cr.fill();
+        }
+        if (s.stroke) {
+            source(cr, s.stroke, alpha);
+            cr.setLineWidth(s.lineWidth ?? 1);
+            if (s.dash)
+                cr.setDash(s.dash, 0);
+            cr.stroke();
+        }
+        cr.newPath();
+    };
+    switch (s.kind) {
+    case 'circle':
+        cr.newSubPath();
+        cr.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        finish();
+        break;
+    case 'arc':
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        cr.newSubPath();
+        cr.arc(s.x, s.y, s.r, s.from * Math.PI / 180, s.to * Math.PI / 180);
+        finish();
+        break;
+    case 'rect':
+        roundedRect(cr, s.x, s.y, s.w, s.h, s.r ?? 0);
+        finish();
+        break;
+    case 'text': {
+        const layout = textLayout(cr, s.spans, {width: s.w, align: s.align, alpha});
+        const [, h] = layoutSize(layout);
+        drawLayout(cr, layout, s.x, s.y + ((s.h ?? h) - h) / 2);
+        break;
+    }
+    case 'glyph':
+        source(cr, s.color, alpha);
+        glyph(cr, s.agent, s.x, s.y, s.size);
+        break;
+    case 'icon':
+        source(cr, s.color ?? PAPER, alpha);
+        drawIcon(cr, s.icon, s.x, s.y, s.size);
+        break;
+    case 'pill':
+        paintPill(cr, s, alpha);
+        break;
+    case 'app':
+        // The app's own icon is an actor of its own (Sidebar._syncApps).
+        break;
+    }
+    cr.restore();
+}
+
+/** A capsule sized to its contents (an icon, then the text), placed by its anchor. */
+function pillBox(cr, s) {
+    const [lead, trail, height] = s.padding ?? [6, 6, 16];
+    const layout = textLayout(cr, s.spans);
+    const [tw, th] = layoutSize(layout);
+    const icon = s.icon ? (s.size ?? 0) + (s.spacing ?? 0) : 0;
+    const w = s.w ?? lead + icon + tw + trail;
+    const h = height;
+    const anchors = {
+        center: [s.x - w / 2, s.y - h / 2], top: [s.x - w / 2, s.y], topRight: [s.x - w, s.y],
+        right: [s.x - w, s.y - h / 2], left: [s.x, s.y - h / 2],
+    };
+    const [x, y] = anchors[s.anchor ?? 'center'] ?? anchors.center;
+    return {x, y, w, h, layout, tw, th, icon};
+}
+
+function paintPill(cr, s, alpha) {
+    const b = pillBox(cr, s);
+    roundedRect(cr, b.x, b.y, b.w, b.h, b.h / 2);
+    if (s.fill) {
+        source(cr, s.fill, alpha);
+        if (s.stroke)
+            cr.fillPreserve();
+        else
+            cr.fill();
+    }
+    if (s.stroke) {
+        source(cr, s.stroke, alpha);
+        cr.setLineWidth(s.lineWidth ?? 1);
+        cr.stroke();
+    }
+    cr.newPath();
+    const content = b.icon + b.tw;
+    let x = b.x + (b.w - content) / 2;
+    if (s.icon) {
+        source(cr, s.color ?? s.spans?.[0]?.color ?? PAPER, alpha);
+        drawIcon(cr, s.icon, x + s.size / 2, b.y + b.h / 2, s.size);
+        x += b.icon;
+    }
+    drawLayout(cr, b.layout, x, b.y + (b.h - b.th) / 2);
+}
+
+function area(paint) {
+    const actor = new St.DrawingArea({reactive: false});
     actor.connect('repaint', a => {
         const cr = a.get_context();
         try {
             paint(cr, ...a.get_surface_size());
+        } catch (e) {
+            logError(e, 'Aki: painting the sidebar');
         } finally {
             cr.$dispose();
         }
@@ -216,138 +250,357 @@ function area(width, height, paint) {
     return actor;
 }
 
-function label(text, style, width = -1) {
-    const l = new St.Label({text, style});
-    l.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-    l.clutter_text.line_wrap = false;
-    if (width > 0)
-        l.width = width;
-    return l;
-}
-
 function reduceMotion() {
     return !St.Settings.get().enable_animations;
+}
+
+// MARK: The card (SceneCard): blocks stacked, with the tail welded on
+
+/** Lays the card's blocks out: each block's box, and the card's height. */
+function layCard(cr, card) {
+    const st = card.style;
+    const inner = card.width - 2 * card.padding;
+    let y = card.padding;
+    const boxes = [];
+    for (const [i, b] of card.blocks.entries()) {
+        const gap = i === 0 ? 0 : b.gap ?? card.spacing;
+        const measure = blockHeight(cr, b, inner, st);
+        if (i > 0 && y + gap + measure > card.maxHeight - card.padding)
+            break;
+        y += gap;
+        boxes.push({block: b, x: card.padding, y, w: inner, h: measure});
+        y += measure;
+    }
+    return {boxes, height: y + card.padding};
+}
+
+function itemParts(cr, b, w, st) {
+    const pad = b.action ? st.actionPadding : [0, 0];
+    const textW = w - 2 * pad[0] - st.dot - st.dotGap - (b.trailingIcon ? 14 : 0);
+    return b.lines ? b.lines.map(spans => textLayout(cr, spans, {width: textW}))
+        : [textLayout(cr, b.spans, {width: textW, maxLines: b.maxLines ?? 1})];
+}
+
+function headerParts(cr, b, w, st, trailingW = 0) {
+    const d = b.small ? st.smallGlyph : st.badge;
+    const textW = w - d - st.headerGap - trailingW;
+    return (b.lines ?? []).map((spans, i) => textLayout(cr, spans, {width: textW, maxLines: i === 0 ? 2 : 1}));
+}
+
+function trailingWidth(cr, b) {
+    return b.trailing ? layoutSize(textLayout(cr, b.trailing))[0] + 6 : 0;
+}
+
+function blockHeight(cr, b, w, st) {
+    switch (b.kind) {
+    case 'header': {
+        const tall = headerParts(cr, b, w, st, trailingWidth(cr, b)).reduce((sum, l) => sum + layoutSize(l)[1], 0);
+        return Math.max(b.small ? st.smallGlyph : st.badge, tall);
+    }
+    case 'hairline':
+        return st.hairlineWidth;
+    case 'bar':
+        return st.barHeight;
+    case 'button':
+        return st.buttonHeight;
+    case 'action':
+        return layoutSize(textLayout(cr, b.spans, {width: w - st.actionIconBox - st.actionGap}))[1] + 2 * st.actionPadding[1];
+    case 'item': {
+        const pad = b.action ? st.actionPadding : [0, 0];
+        return itemParts(cr, b, w, st).reduce((sum, l) => sum + layoutSize(l)[1], 0) + 2 * pad[1];
+    }
+    case 'title':
+        return layoutSize(textLayout(cr, b.spans, {width: w}))[1] + 4;
+    case 'row':
+        return layoutSize(textLayout(cr, b.spans, {width: w}))[1];
+    default:  // paragraph
+        return layoutSize(textLayout(cr, b.spans, {width: w, maxLines: b.maxLines ?? 1}))[1];
+    }
+}
+
+function paintBlock(cr, box, st, hovered) {
+    const {block: b, x, y, w, h} = box;
+    const rowText = (spans, tx, ty, tw, opts = {}) => {
+        const l = textLayout(cr, spans, {width: tw, ...opts});
+        drawLayout(cr, l, tx, ty);
+        return layoutSize(l);
+    };
+    const dot = (color, cx, cy, d) => {
+        source(cr, color);
+        cr.newSubPath();
+        cr.arc(cx, cy, d / 2, 0, Math.PI * 2);
+        cr.fill();
+    };
+    switch (b.kind) {
+    case 'header': {
+        const d = b.small ? st.smallGlyph : st.badge;
+        if (!b.small && b.fill)
+            dot(b.fill, x + d / 2, y + d / 2, d);
+        source(cr, b.glyph ?? PAPER);
+        glyph(cr, b.agent, x + d / 2, y + d / 2, b.small ? st.smallGlyph : st.badgeGlyph);
+        const trailingW = trailingWidth(cr, b);
+        if (b.trailing) {
+            const l = textLayout(cr, b.trailing);
+            drawLayout(cr, l, x + w - trailingW + 6, y + (d - layoutSize(l)[1]) / 2);
+        }
+        const parts = headerParts(cr, b, w, st, trailingW);
+        const total = parts.reduce((sum, l) => sum + layoutSize(l)[1], 0);
+        let ty = y + Math.max(0, (h - total) / 2);
+        for (const l of parts) {
+            drawLayout(cr, l, x + d + st.headerGap, ty);
+            ty += layoutSize(l)[1];
+        }
+        break;
+    }
+    case 'hairline':
+        source(cr, st.hairline);
+        cr.rectangle(x, y, w, st.hairlineWidth);
+        cr.fill();
+        break;
+    case 'bar':
+        source(cr, st.barTrack);
+        roundedRect(cr, x, y, w, h, h / 2);
+        cr.fill();
+        source(cr, b.color);
+        roundedRect(cr, x, y, Math.max(h, w * Math.max(0, Math.min(1, b.value ?? 0))), h, h / 2);
+        cr.fill();
+        break;
+    case 'row': {
+        let tx = x;
+        if (b.color) {
+            dot(b.color, x + st.stateDot / 2, y + h / 2, st.stateDot);
+            tx += st.stateDot + st.actionGap;
+        }
+        let trailingW = 0;
+        if (b.trailing) {
+            const l = textLayout(cr, b.trailing);
+            [trailingW] = layoutSize(l);
+            drawLayout(cr, l, x + w - trailingW, y);
+        }
+        rowText(b.spans, tx, y, w - (tx - x) - trailingW - 6);
+        break;
+    }
+    case 'action': {
+        const [px, py] = st.actionPadding;
+        if (hovered) {
+            source(cr, st.hoverFill);
+            roundedRect(cr, x - px, y, w + 2 * px, h, st.actionRadius);
+            cr.fill();
+        }
+        const spans = hovered ? b.spans.map(s => ({...s, color: st.hoverText})) : b.spans;
+        const color = spans[0]?.color ?? st.hoverText;
+        const th = h - 2 * py;
+        if (b.icon) {
+            source(cr, color);
+            drawIcon(cr, b.icon, x + st.actionIconBox / 2, y + py + th / 2, st.actionIcon);
+        }
+        let keysW = 0;
+        if (b.keys) {
+            const l = textLayout(cr, [{text: b.keys, size: st.keySize, weight: 600, color: st.keyText}]);
+            const [kw, kh] = layoutSize(l);
+            keysW = kw + 8;
+            source(cr, st.keyFill);
+            roundedRect(cr, x + w - keysW, y + py + (th - kh - 2) / 2, keysW, kh + 2, 3);
+            cr.fill();
+            drawLayout(cr, l, x + w - keysW + 4, y + py + (th - kh) / 2);
+        }
+        rowText(spans, x + st.actionIconBox + st.actionGap, y + py, w - st.actionIconBox - st.actionGap - keysW - 4);
+        break;
+    }
+    case 'item': {
+        const pad = b.action ? st.actionPadding : [0, 0];
+        if (b.action && hovered) {
+            source(cr, st.hoverFill);
+            roundedRect(cr, x, y, w, h, st.actionRadius);
+            cr.fill();
+        }
+        const parts = itemParts(cr, b, w, st);
+        const firstH = layoutSize(parts[0])[1];
+        if (b.agent && b.lines) {
+            source(cr, b.color ?? PAPER);
+            glyph(cr, b.agent, x + pad[0] + st.dot / 2 + 1, y + pad[1] + firstH / 2, st.dot + 4);
+        } else if (b.color) {
+            dot(b.color, x + pad[0] + st.dot / 2, y + pad[1] + firstH / 2, st.dot);
+        }
+        let ty = y + pad[1];
+        for (const l of parts) {
+            drawLayout(cr, l, x + pad[0] + st.dot + st.dotGap, ty);
+            ty += layoutSize(l)[1];
+        }
+        if (b.trailingIcon) {
+            source(cr, hovered ? st.hoverText : st.keyText);
+            drawIcon(cr, b.trailingIcon, x + w - pad[0] - 6, y + h / 2, 10);
+        }
+        break;
+    }
+    case 'button': {
+        source(cr, b.fill ?? {r: 255, g: 59, b: 31, a: 1}, hovered ? 1 : 0.8);
+        roundedRect(cr, x, y, w, h, st.buttonRadius);
+        cr.fill();
+        const [, th] = layoutSize(textLayout(cr, b.spans));
+        const px = st.buttonPadding[0];
+        if (b.icon) {
+            source(cr, b.spans?.[0]?.color ?? PAPER);
+            drawIcon(cr, b.icon, x + px + st.actionIconBox / 2, y + h / 2, 10);
+        }
+        rowText(b.spans, x + px + (b.icon ? st.actionIconBox + st.actionGap : 0), y + (h - th) / 2, w - 2 * px);
+        break;
+    }
+    case 'title':
+        rowText(b.spans, x, y + 4, w);
+        break;
+    default:
+        rowText(b.spans, x, y, w, {maxLines: b.maxLines ?? 1});
+    }
+}
+
+/** Card and tail as one outline (the Mac's TooltipSilhouette), in the actor's space. */
+function silhouette(cr, side, W, H, card) {
+    const [across, out] = card.tail;
+    let cx = 0, cy = 0, t;
+    switch (side) {
+    case 'up':  // card above, tip down
+        t = {x: W / 2 - across / 2, y: H, w: across, h: out};
+        break;
+    case 'down':
+        cy = out;
+        t = {x: W / 2 - across / 2, y: 0, w: across, h: out};
+        break;
+    case 'left':  // card on the left, tip right
+        t = {x: W, y: H / 2 - across / 2, w: out, h: across};
+        break;
+    default:  // right
+        cx = out;
+        t = {x: 0, y: H / 2 - across / 2, w: out, h: across};
+    }
+    roundedRect(cr, cx, cy, W, H, card.radius);
+    const pts = {
+        up: [[t.x, t.y], [t.x + t.w * 0.25, t.y], [t.x + t.w * 0.38, t.y + t.h * 0.58], [t.x + t.w / 2, t.y + t.h],
+            [t.x + t.w * 0.62, t.y + t.h * 0.58], [t.x + t.w * 0.75, t.y], [t.x + t.w, t.y]],
+        down: [[t.x, t.y + t.h], [t.x + t.w * 0.25, t.y + t.h], [t.x + t.w * 0.38, t.y + t.h * 0.42], [t.x + t.w / 2, t.y],
+            [t.x + t.w * 0.62, t.y + t.h * 0.42], [t.x + t.w * 0.75, t.y + t.h], [t.x + t.w, t.y + t.h]],
+        left: [[t.x, t.y], [t.x, t.y + t.h * 0.25], [t.x + t.w * 0.58, t.y + t.h * 0.38], [t.x + t.w, t.y + t.h / 2],
+            [t.x + t.w * 0.58, t.y + t.h * 0.62], [t.x, t.y + t.h * 0.75], [t.x, t.y + t.h]],
+        right: [[t.x + t.w, t.y], [t.x + t.w, t.y + t.h * 0.25], [t.x + t.w * 0.42, t.y + t.h * 0.38], [t.x, t.y + t.h / 2],
+            [t.x + t.w * 0.42, t.y + t.h * 0.62], [t.x + t.w, t.y + t.h * 0.75], [t.x + t.w, t.y + t.h]],
+    }[side];
+    cr.newSubPath();
+    cr.moveTo(...pts[0]);
+    cr.curveTo(...pts[1], ...pts[2], ...pts[3]);
+    cr.curveTo(...pts[4], ...pts[5], ...pts[6]);
+    cr.closePath();
 }
 
 // MARK: Sidebar
 
 export class Sidebar {
-    constructor(aki, marking) {
+    constructor(aki, marking, settings) {
         this._aki = aki;
         this._marking = marking;
-        this._terminals = [];
-        /** The AI accounts' limits, one ring each after the sessions (`aki limits --watch`). */
-        this._usage = [];
-        this._watchers = {};
-        this._expanded = false;
-        this._kept = false;
-        this._hovered = null;
-        this._cornerEnd = null;
-        this._cells = [];
+        this._settings = settings;
+        this._scene = null;
+        this._hits = [];
+        this._hitKey = '';
+        this._motion = new Map();
+        this._apps = new Map();
+        this._cardHover = null;
+        this._cardOrigin = [0, 0];
 
+        // The scene's frame: drawn, never in the way of a click (not reactive: only the `input` boxes take them).
         this._root = new St.Widget({name: 'aki-sidebar', reactive: false, layout_manager: new Clutter.FixedLayout()});
         Main.layoutManager.addTopChrome(this._root, {trackFullscreen: true});
-        this._hit = new St.Widget({reactive: true, track_hover: true});
-        Main.layoutManager.addTopChrome(this._hit, {trackFullscreen: true});
-        this._hit.connect('motion-event', (_a, event) => {
-            this._pointer(...event.get_coords());
-            return Clutter.EVENT_PROPAGATE;
-        });
-        this._hit.connect('enter-event', (_a, event) => {
-            this._pointer(...event.get_coords());
-            return Clutter.EVENT_PROPAGATE;
-        });
-        this._hit.connect('leave-event', () => {
-            this._maybeFold();
-            return Clutter.EVENT_PROPAGATE;
-        });
-        this._hit.connect('button-release-event', (_a, event) => {
-            this._click(...event.get_coords());
-            return Clutter.EVENT_STOP;
-        });
+        this._below = area(cr => this._paint(cr, s => (s.z ?? 0) <= 0 && !s.motion));
+        this._root.add_child(this._below);
+        this._moving = new St.Widget({layout_manager: new Clutter.FixedLayout()});
+        this._root.add_child(this._moving);
+        this._above = area(cr => this._paint(cr, s => (s.z ?? 0) > 0 && !s.motion));
+        this._root.add_child(this._above);
 
-        this._monitorsChanged = Main.layoutManager.connect('monitors-changed', () => this._rebuild());
-        // Marking covers the screen: the sidebar steps aside, and its queue shows on the pill.
+        this._card = area((cr, w, h) => this._paintCard(cr, w, h));
+        this._card.reactive = true;
+        this._card.visible = false;
+        Main.layoutManager.addTopChrome(this._card, {trackFullscreen: true});
+        this._card.connect('motion-event', (_a, e) => this._cardPointer(...e.get_coords()));
+        this._card.connect('leave-event', () => this._pointerGone());
+        this._card.connect('button-press-event', (_a, e) => this._press(e));
+
+        this._monitorsChanged = Main.layoutManager.connect('monitors-changed', () => this._sendScreen());
+        this._workChanged = global.display.connect('workareas-changed', () => this._sendScreen());
+        this._destinationChanged = settings.connect('changed::last-destination', () =>
+            this._send({destination: settings.get_string('last-destination') || null}));
+        this._shortcutChanged = settings.connect('changed::mark', () => this._sendKeys());
         marking.onChange(() => {
             if (this._stopped)
                 return;
-            // Only what the bar shows of marking: whether it's on, and the queue's count.
             const seen = `${marking.busy}|${marking.queue.length}`;
             if (seen === this._markingSeen)
                 return;
             this._markingSeen = seen;
-            this._root.visible = this._hit.visible = !marking.busy;
-            if (marking.busy) {
-                // Its card too: nothing of the sidebar's in marking's picture.
-                this._hovered = null;
-                this._hideCard();
-                this._expand(false);
-            }
-            this._rebuild();
+            this._send({marking: marking.busy, queue: marking.queue.length});
         });
-        this._watch();
-        this._rebuild();
+        this._start();
     }
 
     destroy() {
         this._stopped = true;
-        for (const watcher of Object.values(this._watchers))
-            watcher.force_exit();
-        this._watchers = {};
-        if (this._foldTimer)
-            GLib.source_remove(this._foldTimer);
-        this._foldTimer = 0;
+        this._process?.force_exit();
+        this._process = null;
         Main.layoutManager.disconnect(this._monitorsChanged);
-        this._hideCard();
+        global.display.disconnect(this._workChanged);
+        this._settings.disconnect(this._destinationChanged);
+        this._settings.disconnect(this._shortcutChanged);
+        if (this._polling)
+            GLib.source_remove(this._polling);
+        this._polling = 0;
+        this._menu?.destroy();
+        this._setCursor('default');
+        for (const hit of this._hits)
+            hit.destroy();
+        this._card.destroy();
         this._root.destroy();
-        this._hit.destroy();
     }
 
     /** What a test can read of it. */
     state() {
+        const s = this._scene;
+        if (!s)
+            return null;
         return {
-            expanded: this._expanded, opacity: this._root.opacity, usage: this._usage.length, hovered: this._hovered, terminals: this._terminals.map(t => ({id: t.id, name: t.name, state: t.state})),
-            card: this._card ? this._cardFor : null, rect: [this._root.x, this._root.y, this._root.width, this._root.height],
-            rings: this._layout ? this._terminals.map((_t, i) => {
-                const [x, y] = this._layout.ringCenter(i);
-                return [Math.round(this._root.x + x), Math.round(this._root.y + y)];
-            }) : [],
-            cardButton: this._cardButton && this._card ? (() => {
-                const [x, y] = this._cardButton.get_transformed_position();
-                return [Math.round(x + this._cardButton.width / 2), Math.round(y + this._cardButton.height / 2)];
-            })() : null,
-            orbs: this._layout ? [true, false].map(start => {
-                const [x, y] = this._layout.orbCenter(start, true);
-                return [Math.round(this._root.x + x), Math.round(this._root.y + y)];
-            }) : [],
+            expanded: s.expanded, hidden: s.hidden, cursor: s.cursor, frame: s.frame, input: s.input,
+            shapes: s.shapes.map(x => x.id), card: s.card ? {id: s.card.id, blocks: s.card.blocks.map(b => b.kind)} : null,
+            cardBox: this._card.visible ? [this._card.x, this._card.y, this._card.width, this._card.height] : null,
+            cardTargets: (this._cardBoxes ?? []).filter(b => b.block.action).map(b => ({
+                action: b.block.action, at: [Math.round(this._card.x + this._cardOrigin[0] + b.x + b.w / 2),
+                    Math.round(this._card.y + this._cardOrigin[1] + b.y + b.h / 2)],
+            })),
+            centers: Object.fromEntries(s.shapes.filter(x => ['circle', 'pill', 'icon'].includes(x.kind))
+                .map(x => [x.id, [Math.round(s.frame.x + x.x), Math.round(s.frame.y + x.y)]])),
         };
     }
 
-    // MARK: Sessions
+    // MARK: The core
 
-    /**
-     * `aki terminals --watch` and `aki limits --watch`: one process each for as long as the
-     * sidebar lives, one line per change.
-     */
-    _watch() {
-        this._follow('terminals', list => this.setTerminals(list));
-        this._follow('limits', list => this.setUsage(list));
-    }
-
-    _follow(what, take) {
+    /** `aki sidebar`, for as long as the sidebar lives (started again if it goes). */
+    _start() {
         const path = this._aki.path;
         if (!path || this._stopped)
             return;
-        let watcher;
         try {
-            watcher = Gio.Subprocess.new([path, what, '--watch'], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+            this._process = Gio.Subprocess.new([path, 'sidebar'],
+                Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
         } catch (e) {
+            logError(e, 'Aki: aki sidebar');
             return;
         }
-        this._watchers[what] = watcher;
-        const lines = new Gio.DataInputStream({base_stream: watcher.get_stdout_pipe(), close_base_stream: true});
+        this._stdin = new Gio.DataOutputStream({base_stream: this._process.get_stdin_pipe(), close_base_stream: true});
+        const lines = new Gio.DataInputStream({base_stream: this._process.get_stdout_pipe(), close_base_stream: true});
+        this._markingSeen = null;
+        this._sendScreen();
+        this._sendKeys();
+        this._send({destination: this._settings.get_string('last-destination') || null});
+        this._send({marking: this._marking.busy, queue: this._marking.queue.length});
         const next = () => {
-            lines.read_line_async(GLib.PRIORITY_LOW, null, (stream, result) => {
+            lines.read_line_async(GLib.PRIORITY_DEFAULT, null, (stream, result) => {
                 let line = null;
                 try {
                     [line] = stream.read_line_finish_utf8(result);
@@ -356,10 +609,11 @@ export class Sidebar {
                 }
                 if (line === null) {
                     // Gone (Aki updated, or it crashed): started again in a moment.
-                    delete this._watchers[what];
+                    this._process = null;
+                    this._stdin = null;
                     if (!this._stopped)
-                        GLib.timeout_add_seconds(GLib.PRIORITY_LOW, 5, () => {
-                            this._follow(what, take);
+                        GLib.timeout_add_seconds(GLib.PRIORITY_LOW, 3, () => {
+                            this._start();
                             return GLib.SOURCE_REMOVE;
                         });
                     return;
@@ -367,9 +621,13 @@ export class Sidebar {
                 if (this._stopped)
                     return;
                 try {
-                    take(JSON.parse(line));
+                    const message = JSON.parse(line);
+                    if (message.scene)
+                        this._show(message.scene);
+                    if (message.do)
+                        this._do(message.do);
                 } catch (e) {
-                    logError(e, `Aki: a line from aki ${what} --watch`);
+                    logError(e, 'Aki: a line from aki sidebar');
                 }
                 next();
             });
@@ -377,683 +635,435 @@ export class Sidebar {
         next();
     }
 
-    setUsage(usage) {
-        const drawn = list => JSON.stringify(list);
-        if (drawn(usage) === drawn(this._usage))
+    _send(message) {
+        if (!this._stdin)
             return;
-        // A ring more or less moves the others: the same as a session coming or going.
-        const moved = usage.length !== this._usage.length;
-        this._usage = usage;
-        if (moved) {
-            this._hovered = null;
-            this._hideCard();
-        }
-        this._rebuild();
-        if (!moved)
-            this._refreshHover();
-    }
-
-    setTerminals(terminals) {
-        const drawn = ts => JSON.stringify(ts.map(t => [t.id, t.name, t.agent, t.state, t.pending, t.in_orca]));
-        const changed = drawn(terminals) !== drawn(this._terminals);
-        const order = ts => ts.map(t => t.id).join('|');
-        const moved = order(terminals) !== order(this._terminals);
-        this._terminals = terminals;
-        // (A new last message changes only the card: the rings keep turning.)
-        if (changed && !moved) {
-            // Same rings in the same places, a state or count changed: redrawn, and the
-            // card you're reading (or about to click) stays, updated.
-            const hovered = this._hovered, shown = this._cardFor;
-            this._rebuild();
-            this._hovered = hovered;
-            this._refreshHover();
-            const index = this._terminals.findIndex(t => t.id === shown);
-            // (One already on its way out, the pointer gone from its ring, goes on going.)
-            if (shown !== null && index >= 0 && !this._hideTimer)
-                this._showCard(index);
-        } else if (changed) {
-            // The rings moved: what's under the pointer is found again (a click goes to the
-            // ring you see there, and the card follows it).
-            this._hovered = null;
-            this._cornerEnd = null;
-            this._orbHovered = null;
-            this._hideCard();
-            this._rebuild();
-            if (this._expanded) {
-                const [x, y] = global.get_pointer();
-                if (inside({x: this._hit.x, y: this._hit.y, width: this._hit.width, height: this._hit.height}, x, y))
-                    this._pointer(x, y);
-                else
-                    this._refreshHover();
-            }
-        } else if (this._hovered !== null && this._card) {
-            this._showCard(this._hovered);
+        try {
+            this._stdin.put_string(`${JSON.stringify(message)}\n`, null);
+            this._stdin.flush(null);
+        } catch (e) {
+            // The core is going: it comes back by itself.
         }
     }
 
-    // MARK: Building
-
-    _rebuild() {
+    _sendScreen() {
         const monitor = Main.layoutManager.primaryMonitor;
         if (!monitor)
             return;
-        const count = this._terminals.length + this._usage.length;
-        this._layout = new Layout(count, SIZE * density(count));
-        const L = this._layout;
-        this._root.destroy_all_children();
-        this._cells = [];
-        this._root.set_position(Math.round(monitor.x + (monitor.width - L.width) / 2), Math.round(monitor.y + monitor.height + M.bleed - L.height));
-        this._root.set_size(Math.ceil(L.width), Math.ceil(L.height));
-
-        this._body = area(Math.ceil(L.width), Math.ceil(L.height), (cr, w, h) => this._paintBody(cr));
-        this._root.add_child(this._body);
-
-        if (this._expanded) {
-            this._terminals.forEach((t, i) => this._cells.push(this._cell(t, i)));
-            const first = this._terminals.length;
-            this._usage.forEach((u, j) => this._cells.push(this._usageCell(u, first + j)));
-            // A hairline between the sessions and the limits rings.
-            if (first > 0 && this._usage.length) {
-                const along = (L.cellAlongCenter(first - 1) + L.cellAlongCenter(first)) / 2;
-                const [x, y] = L.point(along, M.bleed + L.depth / 2);
-                const line = new St.Widget({style: `background-color: ${css(PAPER, 0.18)}; border-radius: 1px;`});
-                line.set_size(Math.max(1, Math.round(L.s(1.5))), Math.round(L.s(26)));
-                line.set_position(Math.round(x - line.width / 2), Math.round(this._cells[first].ring.y + this._cells[first].ring.height / 2 - line.height / 2));
-                this._root.add_child(line);
-            }
-            if (!count) {
-                const [x, y] = L.point(L.bodyStart + L.bodyLength / 2, M.bleed + L.depth / 2);
-                const empty = label(_('No agents running'), `font-size: ${Math.round(L.s(11))}px; font-weight: 600; color: ${css(SECONDARY)};`);
-                this._root.add_child(empty);
-                empty.connect('notify::width', () => empty.set_position(Math.round(x - empty.width / 2), Math.round(y - empty.height / 2)));
-            }
-            this._orbGroup = new St.Widget({layout_manager: new Clutter.FixedLayout()});
-            this._root.add_child(this._orbGroup);
-            this._orbs();
-        } else if (this._marking.queue.length) {
-            // Folded with marks saved in the queue: their count on the pill.
-            const pill = L.bodyBox(false);
-            const badge = new St.Label({
-                text: String(this._marking.queue.length),
-                style: `min-width: 15px; min-height: 15px; border-radius: 8px; background-color: ${css(PAPER)}; color: ${css(INK)}; font-size: 9px; font-weight: 800; text-align: center; border: 1px solid ${css(INK, 0.6)};`,
-            });
-            badge.set_position(Math.round(pill.x + pill.width - 10), Math.round(pill.y - 6));
-            this._root.add_child(badge);
-        }
-        this._placeHit();
+        const work = Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
+        this._send({screen: [monitor.x, monitor.y, monitor.width, monitor.height], work: [work.x, work.y, work.width, work.height]});
     }
 
-    _placeHit() {
-        const L = this._layout;
-        const box = this._expanded
-            ? {x: 0, y: L.bodyBox(true).y - L.s(16), width: L.width, height: L.height - L.bodyBox(true).y + L.s(16)}
-            : L.wakeBox;
-        this._hit.set_position(Math.round(this._root.x + box.x), Math.round(this._root.y + box.y));
-        this._hit.set_size(Math.ceil(box.width), Math.ceil(box.height));
+    /** The shortcut as the cards show it ("⇧ Super A"). */
+    _sendKeys() {
+        const accel = this._settings.get_strv('mark')[0] ?? '';
+        const parts = [];
+        if (/<Shift>/.test(accel))
+            parts.push('⇧');
+        if (/<Control>|<Primary>/.test(accel))
+            parts.push('Ctrl');
+        if (/<Alt>/.test(accel))
+            parts.push('Alt');
+        if (/<Super>/.test(accel))
+            parts.push('Super');
+        parts.push(accel.replace(/<[^>]+>/g, '').toUpperCase());
+        this._send({keys: {mark: parts.join(' ')}});
     }
 
-    _paintBody(cr) {
-        const L = this._layout;
-        if (!this._expanded) {
-            // Folded: a small pill in Aki's red.
-            roundedRect(cr, L.bodyBox(false));
-            source(cr, RED);
-            cr.fill();
+    /** A card's or the menu's action, by its key (SidebarSession.perform). */
+    perform(key) {
+        this._send({perform: key});
+    }
+
+    // MARK: Drawing the scene
+
+    _show(scene) {
+        const before = this._scene;
+        this._scene = scene;
+        const f = scene.frame;
+        this._root.set_position(Math.round(f.x), Math.round(f.y));
+        this._root.set_size(Math.ceil(f.w), Math.ceil(f.h));
+        for (const a of [this._below, this._above, this._moving])
+            a.set_size(Math.ceil(f.w), Math.ceil(f.h));
+        this._root.visible = !scene.hidden;
+        this._below.queue_repaint();
+        this._above.queue_repaint();
+        this._syncMotion(scene);
+        this._syncApps(scene);
+        this._syncHits(scene);
+        this._showCard(scene.card, before?.card);
+        this._setCursor(this._inside ? scene.cursor : 'default');
+    }
+
+    _paint(cr, which) {
+        if (!this._scene)
             return;
-        }
-        const box = L.bodyBox(true);
-        roundedRect(cr, box);
-        source(cr, INK, 0.94);
-        cr.fillPreserve();
-        source(cr, LINE);
-        cr.setLineWidth(1);
-        cr.stroke();
-        // A quarter arc hugging each corner: there's a button at that end. Lit (red)
-        // while the pointer is on the bar.
-        cr.setLineCap(Cairo.LineCap.ROUND);
-        for (const start of [true, false]) {
-            for (const outer of [true, false]) {
-                const c = L.cardCorner(start, outer);
-                const here = this._cornerEnd === (start ? 0 : 1);
-                const from = start ? (outer ? Math.PI : Math.PI / 2) : (outer ? -Math.PI / 2 : 0);
-                cr.newSubPath();
-                cr.arc(c.x, c.y, c.r + L.s(here ? 7 : 5), from, from + Math.PI / 2);
-                source(cr, this._hovered !== null || this._cornerEnd !== null || this._inside ? RED : INK);
-                cr.setLineWidth(L.s(here ? 5 : 3));
-                cr.stroke();
-            }
-        }
+        for (const s of this._scene.shapes.filter(which).sort((a, b) => (a.z ?? 0) - (b.z ?? 0)))
+            paintShape(cr, s);
     }
 
-    _cell(t, i) {
-        const L = this._layout;
-        const pad = L.s(8);
-        const size = Math.ceil(L.ring + 2 * pad);
-        const [cx, cy] = L.ringCenter(i);
-        const look = AGENTS[t.agent] ?? AGENTS.claude;
-
-        // The ring: its track, the state (steady), the agent's mark in the middle.
-        const ring = area(size, size, cr => {
-            const c = size / 2, r = L.ring / 2;
-            const track = L.s(M.trackStroke), progress = L.s(M.progressStroke);
-            if (this._hovered === i) {
-                cr.arc(c, c, r + L.s(6), 0, 2 * Math.PI);
-                source(cr, PAPER, 0.10);
-                cr.fill();
+    /** Shapes that move (a spinning arc, a breathing rim): an actor each, animated by Clutter. */
+    _syncMotion(scene) {
+        const wanted = new Map(scene.shapes.filter(s => s.motion).map(s => [s.id, s]));
+        for (const [id, entry] of this._motion) {
+            const s = wanted.get(id);
+            if (!s || JSON.stringify(s) !== entry.json) {
+                entry.actor.destroy();
+                this._motion.delete(id);
             }
-            cr.setLineWidth(track);
-            cr.arc(c, c, r - track / 2, 0, 2 * Math.PI);
-            source(cr, PAPER, 0.19);
-            cr.stroke();
-            if (t.pending > 0 && t.state !== 'working' && t.state !== 'shell' && t.state !== 'waiting') {
-                cr.setLineWidth(progress);
-                cr.arc(c, c, r - track / 2, 0, 2 * Math.PI);
-                source(cr, PAPER, 0.75);
-                cr.stroke();
-            }
-            drawGlyph(cr, t.agent, c, c, L.s(M.glyph), PAPER);
-        });
-        ring.set_position(Math.round(cx - size / 2), Math.round(cy - size / 2));
-        ring.set_pivot_point(0.5, 0.5);
-        this._root.add_child(ring);
-
-        // What moves: an arc turning while it works, the ring breathing when it waits for
-        // you or listens. Clutter turns or fades it: nothing is drawn again per frame.
-        const working = t.state === 'working' || t.state === 'shell';
-        const waiting = t.state === 'waiting';
-        const listening = t.state === 'listening';
-        let motion = null;
-        if (working || waiting || listening) {
-            motion = area(size, size, cr => {
-                const c = size / 2, r = L.ring / 2, track = L.s(M.trackStroke), progress = L.s(M.progressStroke);
-                cr.setLineCap(Cairo.LineCap.ROUND);
-                if (working) {
-                    cr.setLineWidth(progress);
-                    cr.arc(c, c, r - track / 2, -Math.PI / 2, -Math.PI / 2 + 0.28 * 2 * Math.PI);
-                    source(cr, look.working);
-                } else {
-                    cr.setLineWidth(waiting ? progress + 1 : progress);
-                    cr.arc(c, c, r - track / 2, 0, 2 * Math.PI);
-                    source(cr, waiting ? RED : PAPER);
+        }
+        for (const [id, s] of wanted) {
+            if (this._motion.has(id))
+                continue;
+            const reach = (s.r ?? s.size ?? 10) * (s.scale ?? 1) + (s.lineWidth ?? 0) + (s.shadow?.radius ?? 0) + 4;
+            const [px, py] = s.pivot ?? [s.x, s.y];
+            const actor = area(cr => {
+                cr.translate(reach - px, reach - py);
+                paintShape(cr, s);
+            });
+            actor.set_position(Math.round(px - reach), Math.round(py - reach));
+            actor.set_size(Math.ceil(reach * 2), Math.ceil(reach * 2));
+            actor.set_pivot_point(0.5, 0.5);
+            this._moving.add_child(actor);
+            if (!reduceMotion()) {
+                if (s.motion.spin) {
+                    const t = new Clutter.PropertyTransition({property_name: 'rotation-angle-z', duration: Math.round(s.motion.spin * 1000), repeat_count: -1});
+                    t.set_from(0);
+                    t.set_to(360);
+                    actor.add_transition('spin', t);
                 }
-                cr.stroke();
-            });
-            motion.set_position(ring.x, ring.y);
-            motion.set_pivot_point(0.5, 0.5);
-            this._root.add_child(motion);
-            if (working) {
-                if (!reduceMotion())
-                    motion.ease({rotation_angle_z: 360, duration: 5000, mode: Clutter.AnimationMode.LINEAR, repeatCount: -1});
-            } else {
-                const [low, high, period] = waiting ? [0.45, 1, 2800] : [0.2, 0.7, 1800];
-                motion.opacity = Math.round((reduceMotion() ? (waiting ? 0.8 : 0.2) : high) * 255);
-                if (!reduceMotion())
-                    motion.ease({opacity: Math.round(low * 255), duration: period / 2, mode: Clutter.AnimationMode.EASE_IN_OUT_SINE, repeatCount: -1, autoReverse: true});
-            }
-        }
-
-        // Where it runs: Orca's icon, small, by the ring's foot.
-        if (t.in_orca) {
-            const icon = new St.Icon({gicon: Gio.ThemedIcon.new_from_names(['orca-ide', 'utilities-terminal']), icon_size: Math.round(L.s(15))});
-            icon.set_position(Math.round(cx - L.ring / 2 - L.s(3)), Math.round(cy + L.ring / 2 - L.s(12)));
-            this._root.add_child(icon);
-        }
-
-        // Your requests this AI hasn't finished yet, in words: "1 to do".
-        if (t.pending > 0) {
-            const badge = new St.BoxLayout({
-                style: `background-color: ${css(INK)}; border: 1px solid ${css(PAPER, 0.3)}; border-radius: 99px; padding: 0 ${L.s(5)}px 0 ${L.s(3)}px; spacing: ${L.s(2.5)}px; height: ${L.s(15)}px;`,
-            });
-            const pin = area(Math.ceil(L.s(9)), Math.ceil(L.s(9)), (cr, w, h) => {
-                cr.arc(w / 2, h / 2, w / 2, 0, 2 * Math.PI);
-                source(cr, RED);
-                cr.fill();
-            });
-            pin.y_align = Clutter.ActorAlign.CENTER;
-            badge.add_child(pin);
-            badge.add_child(new St.Label({
-                text: `${t.pending} ${_('to do')}`, y_align: Clutter.ActorAlign.CENTER,
-                style: `font-size: ${L.s(8.5)}px; font-weight: 700; color: ${css(PAPER)};`,
-            }));
-            // Its right end 14 past the ring's, a little over its top (the Mac's overlay).
-            this._root.add_child(badge);
-            const place = () => badge.set_position(Math.round(cx + L.ring / 2 + L.s(14) - badge.width), Math.round(cy - L.ring / 2 - L.s(6)));
-            badge.connect('notify::width', place);
-            place();
-        }
-
-        // Its number (picks it while marking) and its name; what it's doing, in a word.
-        const width = Math.round(L.s(M.ring + 22));
-        const name = new St.Label({style: nameStyle(L, false)});
-        name.clutter_text.set_markup(`<b>${i + 1}</b> ${GLib.markup_escape_text(t.name, -1)}`);
-        name.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        name.width = width;
-        const state = label(_(STATE_WORDS[t.state] ?? t.state).toUpperCase(),
-            `font-size: ${L.s(7.5)}px; font-weight: 700; letter-spacing: ${L.s(0.4)}px; text-align: center; color: ${waiting ? css(RED) : t.state === 'idle' ? css(SECONDARY, 0.7) : css(SECONDARY)};`, width);
-        const labels = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, width, style: `spacing: ${L.s(1)}px;`});
-        labels.add_child(name);
-        labels.add_child(state);
-        labels.set_position(Math.round(cx - width / 2), Math.round(L.labelTop(i)));
-        this._root.add_child(labels);
-        return {ring, motion, name};
-    }
-
-    /** An AI account's limit: the share used as an arc in its band's colour, the AI's mark inside. */
-    _usageCell(u, i) {
-        const L = this._layout;
-        const pad = L.s(8);
-        const size = Math.ceil(L.ring + 2 * pad);
-        const [cx, cy] = L.ringCenter(i);
-        const share = Math.min(Math.max(u.percent ?? 0, 0), 100) / 100;
-        const ring = area(size, size, cr => {
-            const c = size / 2, r = L.ring / 2;
-            const track = L.s(M.trackStroke), progress = L.s(M.progressStroke);
-            if (this._hovered === i) {
-                cr.arc(c, c, r + L.s(6), 0, 2 * Math.PI);
-                source(cr, PAPER, 0.10);
-                cr.fill();
-            }
-            cr.setLineWidth(track);
-            cr.arc(c, c, r - track / 2, 0, 2 * Math.PI);
-            source(cr, PAPER, 0.19);
-            cr.stroke();
-            if (share > 0) {
-                cr.setLineCap(Cairo.LineCap.ROUND);
-                cr.setLineWidth(progress);
-                cr.arc(c, c, r - track / 2, -Math.PI / 2, -Math.PI / 2 + share * 2 * Math.PI);
-                source(cr, BANDS[u.band] ?? BANDS.green);
-                cr.stroke();
-            }
-            drawGlyph(cr, u.agent, c, c, L.s(M.glyph) * 0.85, PAPER, 0.85);
-        });
-        ring.set_position(Math.round(cx - size / 2), Math.round(cy - size / 2));
-        ring.set_pivot_point(0.5, 0.5);
-        this._root.add_child(ring);
-
-        // In big, the share in its colour; under it, today's pace ("RITMO 35%").
-        const width = Math.round(L.s(M.ring + 22));
-        const big = label(`${u.percent}%`,
-            `font-size: ${L.s(M.labelFont + 1)}px; font-weight: 900; text-align: center; color: ${css(BANDS[u.band] ?? BANDS.green)};`, width);
-        const small = u.pace !== undefined
-            ? label(`${_('pace').toUpperCase()} ${u.pace}%`,
-                `font-size: ${L.s(7.5)}px; font-weight: 700; letter-spacing: ${L.s(0.4)}px; text-align: center; color: ${css(BANDS[u.pace_band] ?? SECONDARY)};`, width)
-            : label(_(u.metric === 'month' ? 'month' : 'week').toUpperCase(),
-                `font-size: ${L.s(7.5)}px; font-weight: 700; letter-spacing: ${L.s(0.4)}px; text-align: center; color: ${css(SECONDARY)};`, width);
-        const labels = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, width, style: `spacing: ${L.s(1)}px;`});
-        labels.add_child(big);
-        labels.add_child(small);
-        labels.set_position(Math.round(cx - width / 2), Math.round(L.labelTop(i)));
-        this._root.add_child(labels);
-        return {ring, motion: null, name: null};
-    }
-
-    /** The pointer moved over the bar: only what shows it changes (rings keep turning). */
-    _refreshHover() {
-        const L = this._layout;
-        this._body.queue_repaint();
-        this._cells.forEach((cell, i) => {
-            const on = this._hovered === i;
-            cell.ring.queue_repaint();
-            for (const a of [cell.ring, cell.motion].filter(Boolean))
-                a.ease({scale_x: on ? 1.08 : 1, scale_y: on ? 1.08 : 1, duration: 150, mode: Clutter.AnimationMode.EASE_OUT_BACK});
-            if (cell.name)
-                cell.name.style = nameStyle(L, on);
-        });
-        this._orbGroup?.destroy();
-        this._orbGroup = new St.Widget({layout_manager: new Clutter.FixedLayout()});
-        this._root.add_child(this._orbGroup);
-        this._orbs();
-    }
-
-    /** At the card's start, "mark the screen"; at its far end, "keep open". */
-    _orbs() {
-        const L = this._layout;
-        this._orbActors = [];
-        const make = (start, outer, paint, hoveredKey) => {
-            const size = Math.ceil(L.s(36));
-            const lit = this._orbHovered === hoveredKey;
-            const orb = area(size + 8, size + 8, cr => {
-                const c = (size + 8) / 2, r = size / 2;
-                cr.arc(c, c, r, 0, 2 * Math.PI);
-                source(cr, lit ? RED : INK, lit ? 1 : 0.92);
-                cr.fillPreserve();
-                source(cr, PAPER, lit ? 0.35 : 0.18);
-                cr.setLineWidth(1);
-                cr.stroke();
-                paint(cr, c, L.s(17), lit);
-            });
-            const [x, y] = L.orbCenter(start, outer);
-            orb.set_position(Math.round(x - (size + 8) / 2), Math.round(y - (size + 8) / 2));
-            orb.set_pivot_point(0.5, 0.5);
-            if (lit)
-                orb.set_scale(1.18, 1.18);
-            this._orbGroup.add_child(orb);
-            return orb;
-        };
-        if (this._cornerEnd === 0) {
-            // Mark the screen: a viewfinder.
-            make(true, true, (cr, c, k, lit) => {
-                const h = k / 2, arm = k * 0.28;
-                cr.setLineWidth(L.s(2));
-                cr.setLineCap(Cairo.LineCap.ROUND);
-                for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-                    cr.moveTo(c + sx * h, c + sy * (h - arm));
-                    cr.lineTo(c + sx * h, c + sy * h);
-                    cr.lineTo(c + sx * (h - arm), c + sy * h);
+                if (s.motion.breathe) {
+                    const [low, high, period] = s.motion.breathe;
+                    const t = new Clutter.PropertyTransition({property_name: 'opacity', duration: Math.round(period * 500), repeat_count: -1,
+                        auto_reverse: true, progress_mode: Clutter.AnimationMode.EASE_IN_OUT_SINE});
+                    t.set_from(Math.round(high * 255));
+                    t.set_to(Math.round(low * 255));
+                    actor.add_transition('breathe', t);
                 }
-                source(cr, PAPER, lit ? 1 : 0.85);
-                cr.stroke();
-                cr.arc(c, c, L.s(2), 0, 2 * Math.PI);
-                cr.fill();
-            }, 'mark');
-        }
-        if (this._cornerEnd === 1) {
-            // Keep open: a pin, standing and filled on red when on.
-            make(false, true, (cr, c, k, lit) => {
-                cr.arc(c, c - k * 0.12, k * 0.26, 0, 2 * Math.PI);
-                source(cr, this._kept ? RED : PAPER, lit || this._kept ? 1 : 0.85);
-                if (this._kept || lit)
-                    cr.fillPreserve();
-                cr.setLineWidth(L.s(1.8));
-                cr.stroke();
-                cr.moveTo(c, c + k * 0.14);
-                cr.lineTo(c, c + k * 0.45);
-                cr.stroke();
-            }, 'keep');
+            }
+            this._motion.set(id, {actor, json: JSON.stringify(s)});
         }
     }
 
-    // MARK: Pointer
+    /** Where a session runs: that app's own icon at its ring's foot. */
+    _syncApps(scene) {
+        const wanted = new Map(scene.shapes.filter(s => s.kind === 'app').map(s => [s.id, s]));
+        for (const [id, icon] of this._apps) {
+            if (!wanted.has(id)) {
+                icon.destroy();
+                this._apps.delete(id);
+            }
+        }
+        for (const [id, s] of wanted) {
+            let icon = this._apps.get(id);
+            if (!icon) {
+                const app = Shell.AppSystem.get_default().lookup_app(`${s.app}.desktop`);
+                icon = new St.Icon({gicon: app?.get_icon() ?? Gio.ThemedIcon.new('utilities-terminal')});
+                this._root.add_child(icon);
+                this._apps.set(id, icon);
+            }
+            const k = s.scale ?? 1;
+            const size = s.size * k;
+            const [px, py] = s.pivot ?? [s.x, s.y];
+            const x = px + (s.x - px) * k, y = py + (s.y - py) * k;
+            icon.icon_size = Math.round(size);
+            icon.set_position(Math.round(x - size / 2), Math.round(y - size / 2));
+            this._root.set_child_above_sibling(icon, null);
+        }
+    }
 
-    _local(x, y) {
-        return [x - this._root.x, y - this._root.y];
+    // MARK: The pointer
+
+    /** Only the scene's `input` boxes take the pointer: the rest of the frame lets it through. */
+    _syncHits(scene) {
+        const rects = scene.hidden ? [] : scene.input;
+        const key = JSON.stringify([scene.frame.x, scene.frame.y, rects.map(r => [r.x, r.y, r.w, r.h].map(Math.round))]);
+        if (key === this._hitKey)
+            return;
+        this._hitKey = key;
+        for (const hit of this._hits)
+            hit.destroy();
+        this._hits = rects.map(r => {
+            const hit = new St.Widget({reactive: true, track_hover: true,
+                x: Math.round(scene.frame.x + r.x), y: Math.round(scene.frame.y + r.y), width: Math.ceil(r.w), height: Math.ceil(r.h)});
+            Main.layoutManager.addTopChrome(hit, {trackFullscreen: true});
+            hit.connect('motion-event', (_a, e) => this._pointer(...e.get_coords()));
+            hit.connect('enter-event', (_a, e) => this._pointer(...e.get_coords()));
+            hit.connect('leave-event', () => this._pointerGone());
+            hit.connect('button-press-event', (_a, e) => this._press(e));
+            return hit;
+        });
     }
 
     _pointer(x, y) {
-        const L = this._layout;
-        const [lx, ly] = this._local(x, y);
-        if (!this._expanded) {
-            this._expand(true);
-            return;
-        }
         this._inside = true;
-        const box = L.bodyBox(true);
-        const end = inside(L.endZone(true), lx, ly) ? 0 : inside(L.endZone(false), lx, ly) ? 1 : null;
-        const onBody = lx >= box.x + L.curl * 0.6 && lx < box.x + box.width - L.curl * 0.6;
-        const cell = onBody && end === null ? L.cellIndex(lx) : null;
-        let orb = null;
-        if (end !== null) {
-            const [ox, oy] = L.orbCenter(end === 0, true);
-            if (Math.hypot(lx - ox, ly - oy) < L.s(22))
-                orb = end === 0 ? 'mark' : 'keep';
-        }
-        if (cell === this._hovered && end === this._cornerEnd && orb === this._orbHovered)
-            return;
-        this._hovered = cell;
-        this._cornerEnd = end;
-        this._orbHovered = orb;
-        this._refreshHover();
-        if (cell !== null)
-            this._showCard(cell);
-        else
-            this._hideCardSoon();
+        this._send({move: [x, y]});
+        if (this._scene)
+            this._setCursor(this._scene.cursor);
+        return Clutter.EVENT_PROPAGATE;
     }
 
-    _click(x, y) {
-        if (!this._expanded)
-            return;
-        if (this._orbHovered === 'mark') {
-            this._fold();
-            this._marking.open().catch(e => Main.notify('Aki', String(e.message ?? e)));
-            return;
-        }
-        if (this._orbHovered === 'keep') {
-            this._kept = !this._kept;
-            this._refreshHover();
-            return;
-        }
-        if (this._hovered !== null)
-            this.markFor(this._hovered);
+    _over(x, y) {
+        return [...this._hits, this._card].some(a => {
+            if (!a.visible || !a.mapped)
+                return false;
+            const [ax, ay] = a.get_transformed_position();
+            return x >= ax && y >= ay && x < ax + a.width && y < ay + a.height;
+        });
     }
 
-    /** A ring's click: marking opens with that session as the destination. */
-    markFor(index) {
-        const t = this._terminals[index];
-        if (t)
-            this.markForId(t.id);
-    }
-
-    markForId(id) {
-        // Gone meanwhile: marking opens on the usual destination instead.
-        const known = this._terminals.some(t => t.id === id);
-        this._fold();
-        this._marking.open(known ? id : null).catch(e => Main.notify('Aki', String(e.message ?? e)));
-    }
-
-    _expand(open) {
-        if (this._expanded === open)
-            return;
-        this._expanded = open;
-        if (!open) {
-            this._hovered = null;
-            this._cornerEnd = null;
-            this._orbHovered = null;
-            this._inside = false;
-            this._hideCard();
-        }
-        this._rebuild();
-        // Opening grows from the pill: the bar scales up from the bottom middle.
-        if (open && !reduceMotion()) {
-            this._root.set_pivot_point(0.5, 1);
-            this._root.set_scale(0.5, 0.3);
-            this._root.opacity = 0;
-            this._root.ease({scale_x: 1, scale_y: 1, duration: 220, mode: Clutter.AnimationMode.EASE_OUT_BACK});
-            // (Its own curve: the spring's overshoot would carry the opacity past 255.)
-            this._root.ease({opacity: 255, duration: 160, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-        }
-    }
-
-    _fold() {
-        this._kept = false;
-        this._expand(false);
-    }
-
-    _maybeFold() {
-        if (this._foldTimer)
-            GLib.source_remove(this._foldTimer);
-        this._foldTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
-            this._foldTimer = 0;
+    /** Off one box: gone only if the pointer is in none of them (nor on the card). */
+    _pointerGone() {
+        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             const [x, y] = global.get_pointer();
-            const onHit = inside({x: this._hit.x, y: this._hit.y, width: this._hit.width, height: this._hit.height}, x, y);
-            const onCard = this._card && inside({x: this._card.x, y: this._card.y, width: this._card.width, height: this._card.height + M.tailGap + 4}, x, y);
-            if (!onHit && !onCard) {
+            if (!this._stopped && !this._polling && !this._over(x, y)) {
                 this._inside = false;
-                if (this._kept) {
-                    this._hovered = null;
-                    this._cornerEnd = null;
-                    this._orbHovered = null;
-                    this._hideCard();
-                    this._refreshHover();
+                this._setCursor('default');
+                this._send({leave: true});
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    /**
+     * A press: the core gets it, then the pointer is followed (even off the bar: a drag
+     * by the grip) until the button comes up.
+     */
+    _press(event) {
+        const button = event.get_button();
+        const [x, y] = event.get_coords();
+        if (this._card.visible && this._onCard(x, y)) {
+            if (button === 1) {
+                const target = this._cardTarget(x, y);
+                if (target)
+                    this.perform(target);
+            }
+            return Clutter.EVENT_STOP;
+        }
+        this._send({press: [button, x, y]});
+        if (this._polling)
+            GLib.source_remove(this._polling);
+        const mask = {1: Clutter.ModifierType.BUTTON1_MASK, 2: Clutter.ModifierType.BUTTON2_MASK, 3: Clutter.ModifierType.BUTTON3_MASK}[button] ??
+            Clutter.ModifierType.BUTTON1_MASK;
+        let last = [x, y];
+        this._polling = GLib.timeout_add(GLib.PRIORITY_HIGH, 16, () => {
+            const [px, py, mods] = global.get_pointer();
+            if (px !== last[0] || py !== last[1]) {
+                last = [px, py];
+                this._send({move: [px, py]});
+            }
+            if (mods & mask)
+                return GLib.SOURCE_CONTINUE;
+            this._polling = 0;
+            this._send({release: [button, px, py]});
+            if (!this._over(px, py))
+                this._pointerGone();
+            return GLib.SOURCE_REMOVE;
+        });
+        return Clutter.EVENT_STOP;
+    }
+
+    /** A click as a test makes it (no real button to watch). */
+    click(x, y, button = 1) {
+        this._pointer(x, y);
+        if (this._card.visible && this._onCard(x, y)) {
+            const target = this._cardTarget(x, y);
+            if (target)
+                this.perform(target);
+            return;
+        }
+        this._send({press: [button, x, y]});
+        this._send({release: [button, x, y]});
+    }
+
+    move(x, y) {
+        if (this._card.visible && this._onCard(x, y))
+            this._cardPointer(x, y);
+        else
+            this._pointer(x, y);
+    }
+
+    leave() {
+        this._inside = false;
+        this._send({leave: true});
+    }
+
+    _setCursor(name) {
+        if (name === this._cursor)
+            return;
+        this._cursor = name;
+        const type = (CURSORS[name] ?? CURSORS.default).map(n => Clutter.CursorType[n]).find(t => t !== undefined);
+        global.stage.set_cursor_type(type ?? Clutter.CursorType.DEFAULT);
+    }
+
+    // MARK: The card
+
+    _showCard(card, before) {
+        if (!card || this._scene.hidden) {
+            this._card.visible = false;
+            this._cardData = null;
+            this._cardBoxes = null;
+            this._cardHover = null;
+            return;
+        }
+        if (before?.id !== card.id)
+            this._cardHover = null;
+        this._cardData = card;
+        // Measured to place it; drawn by its own repaint.
+        const probe = new Cairo.ImageSurface(Cairo.Format.ARGB32, 1, 1);
+        const cr = new Cairo.Context(probe);
+        const {boxes, height} = layCard(cr, card);
+        cr.$dispose();
+        this._cardBoxes = boxes;
+        if (this._cardHover)
+            this._cardHover = boxes.find(b => b.block.action === this._cardHover.block.action) ?? null;
+        const W = card.width, H = height;
+        const out = card.tail[1];
+        const vertical = card.side === 'up' || card.side === 'down';
+        const aw = vertical ? W : W + out, ah = vertical ? H + out : H;
+        const f = this._scene.frame;
+        const [ax, ay] = [f.x + card.anchor[0], f.y + card.anchor[1]];
+        const at = {up: [ax - W / 2, ay - ah], down: [ax - W / 2, ay], left: [ax - aw, ay - H / 2], right: [ax, ay - H / 2]}[card.side];
+        this._cardOrigin = {down: [0, out], right: [out, 0]}[card.side] ?? [0, 0];
+        this._card.set_position(Math.round(at[0]), Math.round(at[1]));
+        this._card.set_size(Math.ceil(aw), Math.ceil(ah));
+        this._card.queue_repaint();
+        if (!this._card.visible) {
+            this._card.visible = true;
+            if (!reduceMotion()) {
+                this._card.opacity = 0;
+                this._card.ease({opacity: 255, duration: 140, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+            }
+        }
+        if (this._sentCard?.[0] !== W || this._sentCard?.[1] !== H) {
+            this._sentCard = [W, H];
+            this._send({card: [W, H]});
+        }
+    }
+
+    _paintCard(cr, w, h) {
+        const card = this._cardData;
+        if (!card)
+            return;
+        const out = card.tail[1];
+        const vertical = card.side === 'up' || card.side === 'down';
+        silhouette(cr, card.side, vertical ? w : w - out, vertical ? h - out : h, card);
+        source(cr, card.fill);
+        cr.fillPreserve();
+        source(cr, card.rim);
+        cr.setLineWidth(1);
+        cr.stroke();
+        cr.translate(...this._cardOrigin);
+        for (const box of this._cardBoxes ?? [])
+            paintBlock(cr, box, card.style, !!box.block.action && this._cardHover === box);
+    }
+
+    _onCard(x, y) {
+        const [ax, ay] = this._card.get_transformed_position();
+        return x >= ax && y >= ay && x < ax + this._card.width && y < ay + this._card.height;
+    }
+
+    _cardBox(x, y) {
+        const [ax, ay] = this._card.get_transformed_position();
+        const lx = x - ax - this._cardOrigin[0], ly = y - ay - this._cardOrigin[1];
+        const pad = this._cardData?.style.actionPadding ?? [0, 0];
+        return (this._cardBoxes ?? []).find(b => b.block.action && lx >= b.x - pad[0] && lx < b.x + b.w + pad[0] && ly >= b.y && ly < b.y + b.h) ?? null;
+    }
+
+    _cardTarget(x, y) {
+        return this._cardBox(x, y)?.block.action ?? null;
+    }
+
+    _cardPointer(x, y) {
+        this._inside = true;
+        this._send({move: [x, y]});
+        const box = this._cardBox(x, y);
+        if (box !== this._cardHover) {
+            this._cardHover = box;
+            this._card.queue_repaint();
+        }
+        this._setCursor(box ? 'pointer' : 'default');
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    // MARK: What the core asks of GNOME
+
+    _do(action) {
+        switch (action.action) {
+        case 'mark':
+            this._marking.open(action.id ?? null).catch(e => Main.notify('Aki', String(e.message ?? e)));
+            break;
+        case 'destination':
+            if (action.id && this._settings.get_string('last-destination') !== action.id)
+                this._settings.set_string('last-destination', action.id);
+            break;
+        case 'menu':
+            this._showMenu(action.menu ?? [], action.at ?? global.get_pointer());
+            break;
+        case 'copy':
+            if (action.text)
+                St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, action.text);
+            break;
+        case 'folder':
+            if (action.text)
+                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(action.text).get_uri(), null);
+            break;
+        case 'history':
+            this.onHistory?.(action.id ?? null);
+            break;
+        case 'settings':
+            this.onSettings?.();
+            break;
+        case 'open':
+            Main.notify('Aki', _('Its terminal isn’t open in Orca.'));
+            break;
+        }
+    }
+
+    /** The right-click menu (SidebarMenu in Aki's core), at the pointer. */
+    _showMenu(items, at) {
+        this._menu?.close();
+        const anchor = new St.Widget({x: Math.round(at[0]), y: Math.round(at[1]), width: 1, height: 1});
+        Main.uiGroup.add_child(anchor);
+        const menu = new PopupMenu.PopupMenu(anchor, 0, St.Side.TOP);
+        Main.uiGroup.add_child(menu.actor);
+        const manager = new PopupMenu.PopupMenuManager(anchor);
+        manager.addMenu(menu);
+        const fill = (target, list) => {
+            for (const item of list) {
+                if (item.separator) {
+                    target.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+                } else if (item.header) {
+                    const header = new PopupMenu.PopupMenuItem(item.title, {reactive: false, can_focus: false});
+                    header.label.add_style_class_name('aki-menu-header');
+                    target.addMenuItem(header);
+                } else if (item.submenu) {
+                    const sub = new PopupMenu.PopupSubMenuMenuItem(item.title);
+                    fill(sub.menu, item.submenu);
+                    target.addMenuItem(sub);
                 } else {
-                    this._expand(false);
+                    const row = new PopupMenu.PopupMenuItem(item.title);
+                    if (item.checked !== undefined && item.checked !== null)
+                        row.setOrnament(item.checked ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+                    row.connect('activate', () => this.perform(item.action));
+                    target.addMenuItem(row);
                 }
             }
-            return GLib.SOURCE_REMOVE;
-        });
-    }
-
-    // MARK: A session's card
-
-    _showCard(index) {
-        const t = this._terminals[index];
-        if (!t || this._marking.busy)
-            return;
-        if (this._hideTimer) {
-            GLib.source_remove(this._hideTimer);
-            this._hideTimer = 0;
-        }
-        const fade = this._cardFor !== t.id;
-        this._hideCard();
-        const look = AGENTS[t.agent] ?? AGENTS.claude;
-        const L = this._layout;
-        const card = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, reactive: true, track_hover: true, style_class: 'aki-session-card', width: M.cardWidth});
-
-        const head = new St.BoxLayout({style: 'spacing: 6.4px;'});
-        const badge = area(28, 28, cr => {
-            cr.arc(14, 14, 14, 0, 2 * Math.PI);
-            source(cr, look.fill);
-            cr.fill();
-            drawGlyph(cr, t.agent, 14, 14, 17, look.glyph);
-        });
-        badge.y_align = Clutter.ActorAlign.CENTER;
-        head.add_child(badge);
-        const titles = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true});
-        const title = new St.Label({text: t.name, style_class: 'aki-session-title'});
-        title.clutter_text.line_wrap = true;
-        title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        titles.add_child(title);
-        const white = look.fill.every(v => v === 255);
-        titles.add_child(label(t.agent_name, `font-size: 9.5px; font-weight: 600; color: ${css(white ? SECONDARY : look.fill)};`));
-        titles.add_child(label([t.project, t.branch, t.in_orca ? `${_('in')} Orca` : null].filter(Boolean).join(' · '), `font-size: 9.5px; color: ${css(SECONDARY)};`, 170));
-        head.add_child(titles);
-        card.add_child(head);
-
-        card.add_child(hairline());
-        const row = new St.BoxLayout({style: 'spacing: 6px;'});
-        const dotColor = t.state === 'waiting' ? RED : t.state === 'working' || t.state === 'shell' ? look.working : t.state === 'listening' ? PAPER : SECONDARY;
-        const dot = area(6, 6, cr => {
-            cr.arc(3, 3, 3, 0, 2 * Math.PI);
-            source(cr, dotColor);
-            cr.fill();
-        });
-        dot.y_align = Clutter.ActorAlign.CENTER;
-        row.add_child(dot);
-        row.add_child(new St.Label({text: capitalize(_(STATE_WORDS[t.state] ?? t.state)), x_expand: true, style: `font-size: 9.5px; font-weight: 600; color: ${css(PAPER)};`}));
-        if (t.updated_at)
-            row.add_child(new St.Label({text: ago(t.updated_at), style: `font-size: 9.5px; color: ${css(SECONDARY)};`}));
-        card.add_child(row);
-
-        if (t.last_message) {
-            const message = new St.Label({text: t.last_message.replaceAll('**', ''), style: `font-size: 9.5px; color: ${css(SECONDARY)};`});
-            message.clutter_text.line_wrap = true;
-            message.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-            message.clutter_text.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR);
-            message.style += ` max-height: ${4 * 13}px;`;
-            card.add_child(message);
-        }
-
-        if (t.pending_comments?.length) {
-            card.add_child(hairline());
-            card.add_child(label(`${t.pending} ${_('with the agent')}`, `font-size: 9.5px; font-weight: 600; color: ${css(PAPER)};`));
-            for (const comment of t.pending_comments.slice(0, 5)) {
-                const line = new St.BoxLayout({style: 'spacing: 6px;'});
-                const bullet = area(5, 5, cr => {
-                    cr.arc(2.5, 2.5, 2.5, 0, 2 * Math.PI);
-                    source(cr, RED);
-                    cr.fill();
-                });
-                bullet.y_align = Clutter.ActorAlign.CENTER;
-                line.add_child(bullet);
-                line.add_child(label(comment, `font-size: 9.5px; color: ${css(PAPER)};`, 190));
-                card.add_child(line);
-            }
-        }
-
-        card.add_child(hairline());
-        const mark = new St.Button({label: _('Mark the screen for this'), style_class: 'aki-session-action', x_expand: true, can_focus: false});
-        // By the session's id, not its place: the rings may have moved since.
-        mark.connect('clicked', () => this.markForId(t.id));
-        card.add_child(mark);
-
-        card.connect('leave-event', () => {
-            this._maybeFold();
-            this._hideCardSoon();
-            return Clutter.EVENT_PROPAGATE;
-        });
-        card.connect('enter-event', () => {
-            if (this._hideTimer) {
-                GLib.source_remove(this._hideTimer);
-                this._hideTimer = 0;
-            }
-            if (this._foldTimer) {
-                GLib.source_remove(this._foldTimer);
-                this._foldTimer = 0;
-            }
-            return Clutter.EVENT_PROPAGATE;
-        });
-
-        // The tail points back at the ring.
-        const tail = area(18, 9, cr => {
-            cr.moveTo(0, 0);
-            cr.lineTo(9, 9);
-            cr.lineTo(18, 0);
-            cr.closePath();
-            source(cr, INK, 0.96);
-            cr.fill();
-        });
-        Main.layoutManager.addTopChrome(card, {trackFullscreen: true});
-        Main.layoutManager.addTopChrome(tail, {trackFullscreen: true});
-        const monitor = Main.layoutManager.primaryMonitor;
-        const [cx] = L.ringCenter(index);
-        const place = () => {
-            const [, height] = card.get_preferred_height(M.cardWidth);
-            const top = this._root.y + L.bodyBox(true).y - M.tailGap - height;
-            const x = Math.min(Math.max(this._root.x + cx - M.cardWidth / 2, monitor.x + 8), monitor.x + monitor.width - M.cardWidth - 8);
-            card.set_position(Math.round(x), Math.round(top));
-            tail.set_position(Math.round(this._root.x + cx - 9), Math.round(top + height - 1));
         };
-        place();
-        card.connect('notify::height', place);
-        card.opacity = fade ? 0 : 255;
-        card.ease({opacity: 255, duration: 120, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-        this._card = card;
-        this._tail = tail;
-        this._cardFor = t.id;
-        this._cardButton = mark;
-    }
-
-    _hideCardSoon() {
-        if (this._hideTimer)
-            GLib.source_remove(this._hideTimer);
-        this._hideTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
-            this._hideTimer = 0;
-            const [x, y] = global.get_pointer();
-            const onCard = this._card && inside({x: this._card.x, y: this._card.y, width: this._card.width, height: this._card.height + M.tailGap + 4}, x, y);
-            if (!onCard && this._hovered === null)
-                this._hideCard();
-            return GLib.SOURCE_REMOVE;
+        fill(menu, items);
+        menu.connect('open-state-changed', (_m, open) => {
+            if (!open)
+                GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                    if (this._menu === menu)
+                        this._menu = null;
+                    manager.removeMenu(menu);
+                    menu.destroy();
+                    anchor.destroy();
+                    return GLib.SOURCE_REMOVE;
+                });
         });
+        this._menu = menu;
+        menu.open();
     }
-
-    _hideCard() {
-        this._card?.destroy();
-        this._tail?.destroy();
-        this._card = null;
-        this._tail = null;
-        this._cardFor = null;
-    }
-}
-
-function nameStyle(L, hovered) {
-    return `font-size: ${L.s(M.labelFont)}px; font-weight: 700; color: ${css(hovered ? PAPER : SECONDARY)}; text-align: center;`;
-}
-
-function hairline() {
-    return new St.Widget({style: `height: 1px; background-color: ${css(PAPER, 0.1)};`, x_expand: true});
-}
-
-function capitalize(text) {
-    return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-/** How long ago, short: "now", "4 min", "2 h", "3 d". */
-function ago(seconds) {
-    const minutes = Math.max(0, Math.floor((Date.now() / 1000 - seconds) / 60));
-    if (minutes < 1)
-        return _('now');
-    if (minutes < 60)
-        return `${minutes} min`;
-    if (minutes < 60 * 24)
-        return `${Math.floor(minutes / 60)} h`;
-    return `${Math.floor(minutes / 60 / 24)} d`;
 }

@@ -27,6 +27,19 @@ public enum SidebarCards {
         case .searching: blocks = [block(.paragraph) { $0.spans = [text(L10n.t("looking…"))] }]
         case .agent, .hidden: return nil
         }
+        let style = CardStyle()
+        // Lines of one list sit closer than the card's sections (the Mac's inner stacks).
+        var spaced = blocks
+        for i in spaced.indices.dropFirst() {
+            let (before, now) = (spaced[i - 1].kind, spaced[i].kind)
+            switch (before, now) {
+            case (.action, .action): spaced[i].gap = style.actionSpacing
+            case (.row, .item), (.item, .item), (.item, .button), (.row, .bar), (.bar, .paragraph), (.title, .item):
+                spaced[i].gap = style.itemSpacing
+            default: break
+            }
+        }
+
         let slot = layout.cardSlot(index)
         let anchor: [Double] = switch layout.tailDirection {
         case .up: [slot.midX, slot.maxY]
@@ -40,7 +53,7 @@ public enum SidebarCards {
         case .leading: "left"
         case .trailing: "right"
         }
-        return SceneCard(id: ring.id, anchor: anchor, side: side, width: Double(SidebarLayout.cardWidth), blocks: blocks, pinned: pinned)
+        return SceneCard(id: ring.id, anchor: anchor, side: side, width: Double(SidebarLayout.cardWidth), blocks: spaced, pinned: pinned)
     }
 
     /// "now", "4 min", "2 h", "3 d".

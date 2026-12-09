@@ -92,6 +92,12 @@ public enum OrcaDelivery {
         }?["handle"] as? String
     }
 
+    /// Brings the session's Orca tab up (a double click on its ring). False when it has none.
+    public static func show(_ terminal: AgentTerminal) -> Bool {
+        guard let cli, let handle = tab(for: terminal, cli: cli) else { return false }
+        return Command.output(cli, ["terminal", "switch", "--terminal", handle, "--json"], timeout: 5) != nil
+    }
+
     /// Types the session's prompt (plus Enter) into its Orca tab. Something already
     /// written in its input box: ours goes after a blank line and both are sent together.
     /// False when the tab isn't found or Orca refuses.

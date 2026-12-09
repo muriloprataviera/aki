@@ -506,7 +506,7 @@ extension L10n {
         "Double-click a ring to open that session's tab.": "Doble clic en un anillo abre la pestaña de esa sesión.",
         "Double-click a ring to bring this app forward.": "Doble clic en un anillo trae esta app al frente.",
         "Also running agents": "También con agentes",
-        "Open the folder": "Abrir la carpeta", "Open in terminal": "Abrir en el terminal",
+        "Its terminal isn’t open in Orca.": "Su terminal no está abierta en Orca.", "Open the folder": "Abrir la carpeta", "Open in terminal": "Abrir en el terminal",
         "Show all": "Mostrar todas",
         "waiting for you": "esperándote",
         "running a command": "ejecutando un comando",

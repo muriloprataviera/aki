@@ -163,6 +163,17 @@ public struct SceneCard: Codable, Equatable, Sendable {
     public var blocks: [CardBlock]
     /// Pinned (clicked): it stays until a click elsewhere.
     public var pinned: Bool
+    /// The card's own measures: padding, corner, the tail (across, out) and the gap
+    /// between the blocks, its fill and its rim. A shell draws them as given.
+    public var padding: Double = Double(SidebarLayout.cardPadding)
+    public var radius: Double = Double(SidebarLayout.cardRadius)
+    public var tail: [Double] = [Double(SidebarLayout.tailWidth), Double(SidebarLayout.tailLength)]
+    public var spacing: Double = 7.5
+    public var fill: RGBA = SidebarLook.ink.opacity(0.97)
+    public var rim: RGBA = SidebarLook.nightLine
+    /// The highest it gets; past it, the blocks at the end are left out.
+    public var maxHeight: Double = Double(SidebarLayout.cardMaxHeight)
+    public var style = CardStyle()
 }
 
 public struct CardBlock: Codable, Equatable, Sendable {
@@ -207,6 +218,53 @@ public struct CardBlock: Codable, Equatable, Sendable {
     public var keys: String?
     /// A smaller header (the badge's mark alone, no disc).
     public var small: Bool?
+    /// The space above this block (the card's `spacing` when nil).
+    public var gap: Double?
 
     public init(_ kind: Kind) { self.kind = kind }
 }
+
+/// How a card's blocks are drawn (the Mac's TerminalCard, UsageCard…), the same for all.
+public struct CardStyle: Codable, Equatable, Sendable {
+    /// An action line: its icon's size and box, the gap after it, padding (across,
+    /// down), corner, and the fill under the pointer; the gap between two actions.
+    public var actionIcon: Double = 9
+    public var actionIconBox: Double = 12
+    public var actionGap: Double = 6
+    public var actionPadding: [Double] = [4, 3]
+    public var actionRadius: Double = 5
+    public var actionSpacing: Double = 3
+    public var hoverFill: RGBA = SidebarLook.paper.opacity(0.08)
+    /// Text in the colour of what's under the pointer.
+    public var hoverText: RGBA = SidebarLook.paper
+    /// A key on the right (the shortcut).
+    public var keySize: Double = 8.5
+    public var keyFill: RGBA = SidebarLook.paper.opacity(0.1)
+    public var keyText: RGBA = SidebarLook.secondary
+    /// The header's badge (an agent's disc) and, small, the mark alone.
+    public var badge: Double = 28
+    public var badgeGlyph: Double = 17
+    public var smallGlyph: Double = 14
+    public var headerGap: Double = 6.4
+    /// A limit's bar: height and track.
+    public var barHeight: Double = 4
+    public var barTrack: RGBA = SidebarLook.paper.opacity(0.1)
+    /// A list item's dot, and the gap after it; between two items.
+    public var dot: Double = 5
+    public var dotGap: Double = 6
+    public var itemSpacing: Double = 4
+    /// A state row's dot.
+    public var stateDot: Double = 6
+    /// A button: padding (across, down), corner.
+    public var buttonPadding: [Double] = [7, 0]
+    public var buttonHeight: Double = 24
+    public var buttonRadius: Double = 6
+    /// A hairline's colour and thickness.
+    public var hairline: RGBA = SidebarLook.ringTrack
+    public var hairlineWidth: Double = 0.94
+    /// A paragraph's line height (a multiple of its size).
+    public var lineHeight: Double = 1.25
+
+    public init() {}
+}
+

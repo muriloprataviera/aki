@@ -50,7 +50,9 @@ public final class SidebarSession {
     private var lastClick: (index: Int, at: Date)?
     private var lastCardClick: (key: String, at: Date)?
     private var jumpingUntil: Date?
-    private var press: (point: CGPoint, orb: SidebarPointer.Orb?, along: Double)?
+    /// Where a press on the grip or the resize corner began (screen coordinates: the
+    /// bar itself moves during the drag).
+    private var press: (screen: CGPoint, orb: SidebarPointer.Orb?)?
 
     private var rings: [Ring] = []
     private var layout = SidebarLayout(count: 0, edge: .bottom, scale: 1)
@@ -82,8 +84,8 @@ public final class SidebarSession {
     public func pointerMoved(x: Double, y: Double, now: Date = Date()) {
         let point = CGPoint(x: x - frame.x, y: y - frame.y)
         lastPoint = point
-        if pointer.dragging || pointer.resizing {
-            drag(point)
+        if let press, pointer.dragging || pointer.resizing || hypot(x - press.screen.x, y - press.screen.y) > 4 {
+            drag(CGPoint(x: x, y: y))
             return
         }
         moved(point, now: now)
@@ -106,11 +108,11 @@ public final class SidebarSession {
 
     public func pressed(button: Int, x: Double, y: Double, now: Date = Date()) -> [SidebarAction] {
         let point = CGPoint(x: x - frame.x, y: y - frame.y)
-        guard pointer.expanded else { return [] }
+        guard expanded else { return [] }
         if button == 3 { return [menu(at: point, screen: [x, y])] }
         moved(point, now: now)
-        if pointer.orb == .grip || pointer.orb == .resize {
-            press = (point, pointer.orb, inputs.preferences.alongFraction)
+        if button == 1, pointer.orb == .grip || pointer.orb == .resize {
+            press = (CGPoint(x: x, y: y), pointer.orb)
             pressPrefs = inputs.preferences
             pressSize = nil
         }
@@ -121,7 +123,7 @@ public final class SidebarSession {
         let point = CGPoint(x: x - frame.x, y: y - frame.y)
         if let press {
             self.press = nil
-            let moved = hypot(point.x - press.point.x, point.y - press.point.y) > 4
+            let moved = hypot(x - press.screen.x, y - press.screen.y) > 4
             if pointer.dragging || pointer.resizing || moved {
                 pointer.dragging = false
                 pointer.resizing = false
@@ -448,13 +450,13 @@ public final class SidebarSession {
     }
 
     /// Moving the bar by its grip (to another edge too) or resizing it by its corner.
-    private func drag(_ point: CGPoint) {
+    private func drag(_ screenPoint: CGPoint) {
         guard let press else { return }
         var prefs = inputs.preferences
         if press.orb == .resize {
             pointer.resizing = true
             let d = layout.resizeDirection
-            let reach = (point.x - press.point.x) * d.dx + (point.y - press.point.y) * d.dy
+            let reach = (screenPoint.x - press.screen.x) * d.dx + (screenPoint.y - press.screen.y) * d.dy
             let all = SidebarSize.allCases
             let steps = Int((reach / 26).rounded())
             let from = all.firstIndex(of: pressSize ?? prefs.size) ?? 1
@@ -463,7 +465,7 @@ public final class SidebarSession {
         } else {
             pointer.dragging = true
             // Where the pointer is on the screen: the nearest edge, and how far along it.
-            let x = frame.x + Double(point.x), y = frame.y + Double(point.y)
+            let x = Double(screenPoint.x), y = Double(screenPoint.y)
             let s = inputs.screen
             let distances: [(SidebarEdge, Double)] = [(.left, x - s.x), (.right, s.x + s.w - x), (.top, y - s.y), (.bottom, s.y + s.h - y)]
             let nearest = distances.min { $0.1 < $1.1 }!.0
