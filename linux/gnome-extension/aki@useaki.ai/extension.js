@@ -31,6 +31,7 @@ const TEST_IFACE = `<node><interface name="ai.useaki.Aki.Test">
   <method name="Leave"/>
   <method name="PointerClick"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
   <method name="Perform"><arg type="s" direction="in"/></method>
+  <method name="Core"><arg type="s" direction="in"/></method>
   <method name="RightClick"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
   <method name="OpenMenu"/>
   <method name="PickAt"><arg type="d" direction="in"/><arg type="d" direction="in"/><arg type="s" direction="out"/></method>
@@ -232,6 +233,11 @@ class TestHooks {
     /** A card's or the menu's action, by its key. */
     Perform(key) {
         this.sidebar?.perform(key);
+    }
+
+    /** A line straight to the core (as the shell sends them). */
+    Core(json) {
+        this.sidebar?._send(JSON.parse(json));
     }
 
     ShotAsync([path], invocation) {

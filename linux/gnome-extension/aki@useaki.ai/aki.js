@@ -75,8 +75,8 @@ export class Aki {
     }
 
     /** Saves marks (and types them into their sessions' Orca tabs). */
-    saveMarks(marks) {
-        return this.json(['mark-save', '--deliver'], JSON.stringify(marks));
+    saveMarks(marks, {deliver = true} = {}) {
+        return this.json(['mark-save', ...(deliver ? ['--deliver'] : [])], JSON.stringify(marks));
     }
 
     /** Starts Aki's local server (agents read marks through it) unless one already answers. */

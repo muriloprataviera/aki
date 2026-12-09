@@ -7,8 +7,8 @@ public enum SidebarCards {
     static let title = 13.7
     static let body = 9.5
 
-    static func text(_ s: String, _ color: RGBA = SidebarLook.secondary, size: Double = body, weight: Int = 400) -> SceneSpan {
-        SceneSpan(s, size: size, weight: weight, color: color)
+    static func text(_ s: String, _ color: RGBA = SidebarLook.secondary, size: Double = body, weight: Int = 400, mono: Bool = false) -> SceneSpan {
+        SceneSpan(s, size: size, weight: weight, color: color, mono: mono ? true : nil)
     }
 
     static func block(_ kind: CardBlock.Kind, _ edit: (inout CardBlock) -> Void = { _ in }) -> CardBlock {
@@ -62,7 +62,10 @@ public enum SidebarCards {
         case .leading: "left"
         case .trailing: "right"
         }
-        return SceneCard(id: ring.id, anchor: anchor, side: side, width: Double(SidebarLayout.cardWidth), blocks: spaced, pinned: pinned)
+        var card = SceneCard(id: ring.id, anchor: anchor, side: side, width: Double(SidebarLayout.cardWidth), blocks: spaced, pinned: pinned)
+        // Only the usage card is cut to its room (the Mac's FitColumn); the others grow.
+        if case .usage = ring { card.maxHeight = Double(SidebarLayout.cardMaxHeight) - 6 }
+        return card
     }
 
     /// The Mac says so by name; elsewhere, "this computer".
@@ -132,7 +135,7 @@ public enum SidebarCards {
         // How much this session has been sent (pictures and data).
         if let sent = inputs.sent[t.id], sent.marks > 0 {
             blocks.append(block(.row) {
-                $0.spans = [text(L10n.t("Sent"))]
+                $0.spans = [text(L10n.t("Sent"), SidebarLook.paper)]
                 $0.trailing = [text("\(ByteCountFormatter.string(fromByteCount: Int64(sent.bytes), countStyle: .file)) · \(sent.marks) \(L10n.t(sent.marks == 1 ? "mark" : "marks"))")]
             })
         }
@@ -144,7 +147,6 @@ public enum SidebarCards {
                 $0.color = SidebarLook.red
                 $0.trailing = [text("\(percent)%", SidebarLook.paper, weight: 600)]
                 $0.detail = [text(detail ?? "")]
-                $0.gap = 4
             }
         }
         if let status = inputs.claudeStatus[t.id], let context = status.contextPercent {
@@ -166,21 +168,17 @@ public enum SidebarCards {
         }
         if !t.pendingComments.isEmpty {
             blocks.append(block(.hairline))
-            if t.undelivered == 0 {
-                // Already with the agent: one line; a click opens them in its History.
-                blocks.append(block(.action) {
-                    $0.icon = "tray"
+            // (An app's marks still open went without a confirmation: its send button stays.)
+            if t.undelivered == 0, inputs.delivery[t.id] == nil, !inputs.viaApp.contains(t.id) {
+                // Already with the agent: one box; a click opens them in its History.
+                blocks.append(block(.queue) {
+                    $0.icon = "tray.full"
                     $0.trailingIcon = "chevron.right"
                     $0.spans = [text("\(t.pending) \(L10n.t("with the agent"))", SidebarLook.paper, weight: 600)]
+                    $0.lines = t.pendingComments.map { [text($0)] }
+                    $0.color = inputs.selection.number(of: t.id).map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: t.id)
                     $0.action = "queue|" + t.id
                 })
-                for comment in t.pendingComments {
-                    blocks.append(block(.item) {
-                        $0.color = inputs.selection.number(of: t.id).map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: t.id)
-                        $0.spans = [text(comment)]
-                        $0.maxLines = 2
-                    })
-                }
             } else {
                 blocks.append(block(.row) {
                     $0.spans = [text(L10n.t("Pending"), SidebarLook.paper)]
@@ -193,16 +191,47 @@ public enum SidebarCards {
                         $0.maxLines = 2
                     })
                 }
-                blocks.append(block(.button) {
-                    $0.icon = "send"
-                    $0.spans = [text(L10n.t("Send to the terminal now"), SidebarLook.paper, weight: 600)]
-                    $0.fill = inputs.selection.number(of: t.id).map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: t.id)
-                    $0.action = "deliver|" + t.id
-                })
+                blocks.append(deliverButton(t, inputs: inputs))
             }
         }
         if !actionsFirst { blocks += [block(.hairline)] + actions }
         return blocks
+    }
+
+    /// Types the request into the session's tab: its state while it goes, or the wait
+    /// before it goes by itself (the Mac's deliverButton).
+    static func deliverButton(_ t: AgentTerminal, inputs: SidebarInputs) -> CardBlock {
+        block(.button) {
+            let state = inputs.delivery[t.id]
+            let wait = state == nil ? inputs.deliverAt[t.id] : nil
+            $0.icon = switch state {
+            case .sending: "spinner"
+            case .sent: "checkmark.circle.fill"
+            case .pasted: "text.cursor"
+            case .held: "hand.raised.fill"
+            case .failed: "exclamationmark.triangle.fill"
+            case nil: "send"
+            }
+            let words = switch state {
+            case nil where wait != nil: "Sending to the terminal in"
+            case .sending: "Sending…"
+            case .sent: "Sent to the terminal"
+            case .pasted: "Left in its box: click to send"
+            case .held: "It's asking you something: answer it first"
+            case .failed where inputs.viaApp.contains(t.id): "Couldn't send it"
+            case .failed: "Couldn't find its tab"
+            default: "Send to the terminal now"
+            }
+            $0.spans = [text(L10n.t(words), SidebarLook.paper, weight: 600)]
+            if let wait {
+                $0.countdown = [wait.start.timeIntervalSince1970, wait.end.timeIntervalSince1970]
+            } else if state == nil, inputs.preferences.autoDeliver {
+                $0.trailing = [text(inputs.preferences.waitLabel, SidebarLook.paper.opacity(0.8))]
+            }
+            $0.fill = inputs.selection.number(of: t.id).map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: t.id)
+            $0.action = "deliver|" + t.id
+            $0.keep = true
+        }
     }
 
     static func sessionActions(_ t: AgentTerminal, destination: Bool, inputs: SidebarInputs) -> [CardBlock] {
@@ -389,13 +418,12 @@ public enum SidebarCards {
         if let spend {
             blocks.append(block(.hairline))
             blocks.append(block(.row) {
-                $0.spans = [text(L10n.t("Today"))]
+                $0.spans = [text(L10n.t("Today"), SidebarLook.paper)]
                 $0.trailing = [text("\(TokenSpend.short(spend.today.tokens)) \(L10n.t("tokens")) · \(TokenSpend.money(spend.today.cost))")]
             })
             blocks.append(block(.row) {
-                $0.spans = [text(L10n.t("This week"))]
+                $0.spans = [text(L10n.t("This week"), SidebarLook.paper)]
                 $0.trailing = [text("\(TokenSpend.short(spend.week.tokens)) \(L10n.t("tokens")) · \(TokenSpend.money(spend.week.cost))")]
-                $0.gap = 4
             })
             let initial = DateFormatter()
             initial.locale = L10n.locale
@@ -413,8 +441,9 @@ public enum SidebarCards {
             func share(_ label: String, _ share: Double, _ cost: Double) -> CardBlock {
                 block(.row) {
                     $0.spans = [text(label, SidebarLook.paper)]
-                    $0.trailing = [text("\(Int((share * 100).rounded()))%   \(TokenSpend.money(cost))")]
-                    $0.gap = 5
+                    $0.columns = [[text("\(Int((share * 100).rounded()))%", mono: true)], [text(TokenSpend.money(cost), mono: true)]]
+                    $0.columnWidth = 38
+                    $0.middle = true
                 }
             }
             if !spend.models.isEmpty {
@@ -423,7 +452,7 @@ public enum SidebarCards {
                 for m in spend.models.prefix(4) { week.append(share(TokenSpend.modelName(m.name), m.share, m.total.cost)) }
                 if !spend.efforts.isEmpty {
                     week.append(block(.row) {
-                        $0.spans = [text(L10n.t("Effort"))]
+                        $0.spans = [text(L10n.t("Effort"), SidebarLook.paper)]
                         $0.trailing = [text(spend.efforts.prefix(3).map { "\($0.name) \(Int(($0.share * 100).rounded()))%" }.joined(separator: " · "))]
                         $0.gap = 5
                     })
@@ -492,7 +521,12 @@ public enum SidebarCards {
             $0.action = "usagedetails|" + limits.agent.rawValue
             $0.keep = true
         })
-        return Array(blocks.dropLast(2)) + groupTag(week, "week") + groupTag(allTime, "all") + Array(blocks.suffix(2))
+        // The week's part and all time are one stack at 5 apart (the Mac's), after the card's spacing.
+        // Each part is its own stack, 5 apart inside (the Mac's UsageDetails).
+        func tight(_ part: [CardBlock]) -> [CardBlock] {
+            part.enumerated().map { i, b in var b = b; if i > 0 { b.gap = 5 }; return b }
+        }
+        return Array(blocks.dropLast(2)) + groupTag(tight(week), "week") + groupTag(tight(allTime), "all") + Array(blocks.suffix(2))
     }
 
     /// The "by agent" ring's card: its folders, each with its state (the Mac's GroupCard).

@@ -85,19 +85,20 @@ function markup(spans, alpha = 1) {
     return (spans ?? []).map(s => {
         // (A span always comes with its colour; a measure-only one may not.)
         s = {size: 11, weight: 400, color: {r: 255, g: 255, b: 255, a: 1}, ...s};
-        const family = s.mono ? 'monospace ' : `${FAMILY} `;
+        // Digits that keep their width (the Mac's monospacedDigit), in the UI font.
+        const features = s.mono ? ' font_features="tnum=1"' : '';
         const tracking = s.tracking ? ` letter_spacing="${Math.round(s.tracking * Pango.SCALE)}"` : '';
         const a = Math.round(Math.max(0, Math.min(1, s.color.a * alpha)) * 100);
-        return `<span font_desc="${family}${s.size}px" weight="${s.weight}" foreground="${hex(s.color)}" fgalpha="${Math.max(a, 1)}%"${tracking}>${GLib.markup_escape_text(s.text, -1)}</span>`;
+        return `<span font_desc="${FAMILY} ${s.size}px" weight="${s.weight}" foreground="${hex(s.color)}" fgalpha="${Math.max(a, 1)}%"${tracking}${features}>${GLib.markup_escape_text(s.text, -1)}</span>`;
     }).join('');
 }
 
-function textLayout(cr, spans, {width = -1, maxLines = 1, align = 'left', alpha = 1} = {}) {
+function textLayout(cr, spans, {width = -1, maxLines = 1, align = 'left', alpha = 1, middle = false} = {}) {
     const layout = PangoCairo.create_layout(cr);
     layout.set_markup(markup(spans, alpha), -1);
     if (width > 0)
         layout.set_width(Math.round(width * Pango.SCALE));
-    layout.set_ellipsize(Pango.EllipsizeMode.END);
+    layout.set_ellipsize(middle ? Pango.EllipsizeMode.MIDDLE : Pango.EllipsizeMode.END);
     if (maxLines > 1) {
         layout.set_wrap(Pango.WrapMode.WORD_CHAR);
         layout.set_height(-maxLines);
@@ -270,7 +271,7 @@ function layCard(cr, card) {
     const measured = card.blocks.map((b, i) => ({b, gap: i === 0 ? 0 : b.gap ?? card.spacing, h: blockHeight(cr, b, inner, st)}));
     const total = list => list.reduce((sum, m) => sum + m.gap + m.h, 0) + 2 * card.padding;
     let kept = measured;
-    while (kept.length > 1 && total(kept) > card.maxHeight) {
+    while (card.maxHeight != null && kept.length > 1 && total(kept) > card.maxHeight) {
         const drop = kept.findLastIndex((m, i) => i > 0 && !m.b.keep);
         if (drop < 0)
             break;
@@ -296,6 +297,22 @@ function itemParts(cr, b, w, st) {
         : [textLayout(cr, b.spans, {width: textW, maxLines: b.maxLines ?? 1})];
 }
 
+/** The queue box's lines: its title, then each comment (two lines at most). */
+function queueParts(cr, b, w, hovered = false) {
+    const inner = w - 8;
+    const title = textLayout(cr, b.spans, {width: inner - 18 - 12});
+    const lines = (b.lines ?? []).map(spans => textLayout(cr, hovered ? spans.map(s => ({...s, color: PAPER})) : spans,
+        {width: inner - 11, maxLines: 2}));
+    return [title, ...lines];
+}
+
+/** Seconds left of a countdown [start, end] and how much of it is left (1 → 0). */
+function countdownLeft(c) {
+    const now = Date.now() / 1000;
+    const secs = Math.ceil(c[1] - now);
+    return {text: secs > 0 ? `${secs} s` : '…', fraction: Math.max(0, Math.min(1, (c[1] - now) / Math.max(0.001, c[1] - c[0])))};
+}
+
 function headerParts(cr, b, w, st, trailingW = 0) {
     const d = b.small ? st.smallGlyph : st.badge;
     const textW = w - d - st.headerGap - trailingW;
@@ -318,6 +335,8 @@ function blockHeight(cr, b, w, st) {
         return st.barHeight;
     case 'button':
         return st.buttonHeight;
+    case 'queue':
+        return queueParts(cr, b, w).reduce((sum, l) => sum + layoutSize(l)[1] + 4, -4) + 6;
     case 'action':
         return layoutSize(textLayout(cr, b.spans, {width: w - st.actionIconBox - st.actionGap}))[1] + 2 * st.actionPadding[1];
     case 'item': {
@@ -411,6 +430,17 @@ function paintBlock(cr, box, st, hovered) {
                 drawIcon(cr, b.trailingIcon, x + w - 8 - 4, y + h / 2, 8);
             }
             trailingW = pw;
+        } else if (b.columns) {
+            // Columns from the right, 6 apart, the last at least `columnWidth` (right-aligned).
+            let right = x + w;
+            b.columns.slice().reverse().forEach((spans, i) => {
+                const l = textLayout(cr, spans);
+                const [cw] = layoutSize(l);
+                const colW = i === 0 ? Math.max(cw, b.columnWidth ?? 0) : cw;
+                drawLayout(cr, l, right - cw, y);
+                right -= colW + 6;
+            });
+            trailingW = x + w - right - 6 + 4;
         } else if (b.trailing) {
             const l = textLayout(cr, b.trailing);
             [trailingW] = layoutSize(l);
@@ -418,7 +448,7 @@ function paintBlock(cr, box, st, hovered) {
         }
         // (Beside a small button the words sit on its middle.)
         const [, sh] = layoutSize(textLayout(cr, b.spans));
-        rowText(b.spans, tx, y + Math.max(0, (h - sh) / 2), w - (tx - x) - trailingW - 6);
+        rowText(b.spans, tx, y + Math.max(0, (h - sh) / 2), w - (tx - x) - trailingW - (b.columns ? 0 : 6), {middle: !!b.middle});
         break;
     }
     case 'chart': {
@@ -573,11 +603,53 @@ function paintBlock(cr, box, st, hovered) {
         cr.fill();
         const [, th] = layoutSize(textLayout(cr, b.spans));
         const px = st.buttonPadding[0];
+        // At the right: the seconds left of the wait (live), or how long the wait is.
+        const left = b.countdown ? countdownLeft(b.countdown) : null;
+        if (left) {
+            // The bar empties as the send gets closer.
+            source(cr, PAPER, 0.18);
+            roundedRect(cr, x, y, Math.max(0, w * left.fraction), h, st.buttonRadius);
+            cr.fill();
+        }
+        const end = left ? [{...b.spans[0], text: left.text, mono: true}] : b.trailing;
+        let endW = 0;
+        if (end) {
+            const l = textLayout(cr, end);
+            const [ew, eh] = layoutSize(l);
+            drawLayout(cr, l, x + w - px - ew, y + (h - eh) / 2);
+            endW = ew + 6;
+        }
         if (b.icon) {
             source(cr, b.spans?.[0]?.color ?? PAPER);
             drawIcon(cr, b.icon, x + px + st.actionIconBox / 2, y + h / 2, 10);
         }
-        rowText(b.spans, x + px + (b.icon ? st.actionIconBox + st.actionGap : 0), y + (h - th) / 2, w - 2 * px);
+        rowText(b.spans, x + px + (b.icon ? st.actionIconBox + st.actionGap : 0), y + (h - th) / 2,
+            w - 2 * px - (b.icon ? st.actionIconBox + st.actionGap : 0) - endW);
+        break;
+    }
+    case 'queue': {
+        // One box: brighter under the pointer, its comments with it.
+        source(cr, PAPER, hovered ? 0.08 : 0.04);
+        roundedRect(cr, x, y, w, h, 5);
+        cr.fill();
+        const [title, ...lines] = queueParts(cr, b, w, hovered);
+        let ty = y + 3;
+        const [, tlh] = layoutSize(title);
+        source(cr, b.spans?.[0]?.color ?? PAPER);
+        drawIcon(cr, b.icon ?? 'tray.full', x + 4 + 6, ty + tlh / 2, 10);
+        drawLayout(cr, title, x + 4 + 18, ty);
+        if (b.trailingIcon) {
+            source(cr, b.spans?.[0]?.color ?? PAPER);
+            drawIcon(cr, b.trailingIcon, x + w - 4 - 4, ty + tlh / 2, 8);
+        }
+        ty += tlh + 4;
+        for (const l of lines) {
+            const [, lh] = layoutSize(l);
+            const first = layoutSize(textLayout(cr, [{text: 'X', size: 11}]))[1];
+            dot(b.color ?? PAPER, x + 4 + 2.5, ty + Math.min(lh, first) / 2, 5);
+            drawLayout(cr, l, x + 4 + 11, ty);
+            ty += lh + 4;
+        }
         break;
     }
     case 'title':
@@ -631,6 +703,8 @@ export class Sidebar {
     constructor(aki, marking, settings) {
         this._aki = aki;
         this._marking = marking;
+        // New marks wait their turn with the bar (the countdown on their send button).
+        marking.deliverLater = ids => this._send({deliverLater: ids});
         this._settings = settings;
         this._scene = null;
         this._hits = [];
@@ -683,6 +757,8 @@ export class Sidebar {
 
     destroy() {
         this._stopped = true;
+        if (this._marking.deliverLater)
+            this._marking.deliverLater = null;
         this._process?.force_exit();
         this._process = null;
         Main.layoutManager.disconnect(this._monitorsChanged);
@@ -692,6 +768,9 @@ export class Sidebar {
         if (this._polling)
             GLib.source_remove(this._polling);
         this._polling = 0;
+        if (this._cardTicker)
+            GLib.source_remove(this._cardTicker);
+        this._cardTicker = 0;
         this._menu?.destroy();
         this._setCursor('default');
         for (const hit of this._hits)
@@ -886,18 +965,25 @@ export class Sidebar {
 
     /** Shapes that move (a spinning arc, a breathing rim): an actor each, animated by Clutter. */
     _syncMotion(scene) {
+        // Keyed without the hover scale: growing under the pointer only scales the actor,
+        // so a spin or a breath doesn't start over.
+        const still = s => JSON.stringify({...s, scale: undefined});
         const wanted = new Map(scene.shapes.filter(s => s.motion).map(s => [s.id, s]));
         for (const [id, entry] of this._motion) {
             const s = wanted.get(id);
-            if (!s || JSON.stringify(s) !== entry.json) {
+            if (!s || still(s) !== entry.json) {
                 entry.actor.destroy();
                 this._motion.delete(id);
+            } else if ((s.scale ?? 1) !== entry.scale) {
+                entry.scale = s.scale ?? 1;
+                entry.actor.ease({scale_x: entry.scale, scale_y: entry.scale, duration: 160, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
             }
         }
-        for (const [id, s] of wanted) {
+        for (const [id, full] of wanted) {
             if (this._motion.has(id))
                 continue;
-            const reach = (s.r ?? s.size ?? 10) * (s.scale ?? 1) + (s.lineWidth ?? 0) + (s.shadow?.radius ?? 0) + 4;
+            const s = {...full, scale: undefined};
+            const reach = (s.r ?? s.size ?? 10) + (s.lineWidth ?? 0) + (s.shadow?.radius ?? 0) + 4;
             const [px, py] = s.pivot ?? [s.x, s.y];
             const actor = area(cr => {
                 cr.translate(reach - px, reach - py);
@@ -923,7 +1009,9 @@ export class Sidebar {
                     actor.add_transition('breathe', t);
                 }
             }
-            this._motion.set(id, {actor, json: JSON.stringify(s)});
+            const scale = full.scale ?? 1;
+            actor.set_scale(scale, scale);
+            this._motion.set(id, {actor, json: still(full), scale});
         }
     }
 
@@ -1081,7 +1169,26 @@ export class Sidebar {
 
     // MARK: The card
 
+    /** While a card shows a countdown or a spinner, it's repainted four times a second. */
+    _tickCard() {
+        const live = (this._cardData?.blocks ?? []).some(b => b.countdown || b.icon === 'spinner');
+        if (live && !this._cardTicker) {
+            this._cardTicker = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
+                this._card?.queue_repaint();
+                return GLib.SOURCE_CONTINUE;
+            });
+        } else if (!live && this._cardTicker) {
+            GLib.source_remove(this._cardTicker);
+            this._cardTicker = 0;
+        }
+    }
+
     _showCard(card, before) {
+        this._showCardNow(card, before);
+        this._tickCard();
+    }
+
+    _showCardNow(card, before) {
         if (!card || this._scene.hidden) {
             this._card.visible = false;
             this._cardData = null;

@@ -171,8 +171,8 @@ public struct SceneCard: Codable, Equatable, Sendable {
     public var spacing: Double = 7.5
     public var fill: RGBA = SidebarLook.ink.opacity(0.97)
     public var rim: RGBA = SidebarLook.nightLine.opacity(0)
-    /// The highest it gets; past it, the blocks at the end are left out.
-    public var maxHeight: Double = Double(SidebarLayout.cardMaxHeight)
+    /// The highest it gets; past it, the blocks at the end are left out (nil: never cut).
+    public var maxHeight: Double?
     public var style = CardStyle()
 }
 
@@ -204,6 +204,10 @@ public struct CardBlock: Codable, Equatable, Sendable {
         case chart
         /// Figures three to a row: `figures` (big value, what it is under it).
         case figures
+        /// Marks already with the agent, in one box: `icon` and `spans` with
+        /// `trailingIcon`, then `lines` (each a comment with a dot of `color`); the box
+        /// brightens under the pointer and its comments with it; `action` on a click.
+        case queue
     }
 
     public var kind: Kind
@@ -240,6 +244,15 @@ public struct CardBlock: Codable, Equatable, Sendable {
     public var keep: Bool?
     /// A little pill at the end of the line ("Show" on a hidden session).
     public var trailingText: [SceneSpan]?
+    /// Figures at the end of a row in columns of their own, the last at least `columnWidth`
+    /// wide (a share and its cost lined up from row to row).
+    public var columns: [[SceneSpan]]?
+    public var columnWidth: Double?
+    /// The row's words shortened in the middle, not at the end (a long project name).
+    public var middle: Bool?
+    /// A wait running down on a button (seconds since 1970: start, end): the shell shows
+    /// the seconds left, live, and empties a light bar with them ("…" past the end).
+    public var countdown: [Double]?
 
     public init(_ kind: Kind) { self.kind = kind }
 }

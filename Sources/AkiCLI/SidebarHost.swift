@@ -19,6 +19,7 @@ enum SidebarHost {
         case spend([String: TokenSpend])
         case usage([UsageLimits])
         case preferences(SidebarPreferences)
+        case delivery([String: DeliveryState], [String: DeliverWindow])
         case tick
         case end
     }
@@ -110,6 +111,7 @@ enum SidebarHost {
         }
         let store = AnnotationStore(directory: AkiHome.default.url)
         let (events, feed) = AsyncStream<Event>.makeStream()
+        let courier = Courier(store: store, feed: feed, live: fixture == nil)
 
         // The shell's lines, on a thread of their own (reading blocks).
         Thread.detachNewThread {
@@ -208,6 +210,12 @@ enum SidebarHost {
             case .end:
                 return
             case .terminals(let list):
+                // Marks saved while no bar ran (it was starting over): they go after the wait.
+                if !session.inputs.loaded, fixture == nil {
+                    let waiting = list.filter { $0.undelivered > 0 }.map(\.id)
+                    let prefs = session.inputs.preferences
+                    if !waiting.isEmpty { Task { await courier.later(waiting, auto: prefs.autoDeliver, wait: Double(prefs.waitIdleSeconds)) } }
+                }
                 session.update { $0.terminals = list; $0.now = Date(); $0.loaded = true }
             case .sessions(let list):
                 session.update { $0.sessions = list }
@@ -220,6 +228,11 @@ enum SidebarHost {
                 }
             case .usage(let list):
                 session.update { $0.usage = list }
+            case .delivery(let states, let waits):
+                session.update {
+                    $0.delivery = states
+                    $0.deliverAt = waits
+                }
             case .preferences(let prefs):
                 // Only a change on disk (the Settings window's, another Aki's): never undoes
                 // what this bar is doing (a drag not saved yet).
@@ -236,7 +249,7 @@ enum SidebarHost {
                     session.update { $0.now = Date() }
                 }
             case .line(let line):
-                actions = handle(line, session: session, store: store, live: fixture == nil) {
+                actions = handle(line, session: session, store: store, courier: courier, live: fixture == nil) {
                     // Marks sent or resolved: the rings show it at once, not 3 s later.
                     Task.detached { feed.yield(.terminals(await sessions(store: store, deliverHeld: false))) }
                 }
@@ -281,7 +294,7 @@ enum SidebarHost {
         return terminals
     }
 
-    private static func handle(_ line: String, session: SidebarSession, store: AnnotationStore, live: Bool,
+    private static func handle(_ line: String, session: SidebarSession, store: AnnotationStore, courier: Courier, live: Bool,
                                changed: @escaping @Sendable () -> Void) -> [SidebarAction] {
         guard let data = line.data(using: .utf8),
             let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -328,19 +341,20 @@ enum SidebarHost {
         if let release = numbers("release"), release.count == 3 { actions += session.released(button: Int(release[0]), x: release[1], y: release[2]) }
         if let key = message["perform"] as? String { actions += session.perform(key, fromCard: message["card"] as? Bool ?? false) }
         if message["menuClosed"] != nil { session.menuClosed() }
+        // New marks saved by the shell: they go to their sessions after the wait.
+        if let ids = message["deliverLater"] as? [String] {
+            let prefs = session.inputs.preferences
+            Task { await courier.later(ids, auto: prefs.autoDeliver, wait: Double(prefs.waitIdleSeconds)) }
+        }
 
         // What the core does itself; the rest goes to the shell.
         var forShell: [SidebarAction] = []
         for action in actions {
-            switch live ? action.action : "" {
+            // (A send is the courier's, which pretends in a test.)
+            switch live || action.action == "deliver" ? action.action : "" {
             case "deliver":
                 // Typing into its tab takes a moment: the bar goes on meanwhile.
-                if let id = action.id {
-                    Task.detached {
-                        _ = await MarkSave.deliver(to: [id], store: store, aki: selfCommand)
-                        changed()
-                    }
-                }
+                if let id = action.id { Task { await courier.now([id]) } }
             case "open":
                 // Its Orca tab; a session elsewhere (no tab): the shell decides.
                 if let id = action.id, let terminal = session.inputs.terminals.first(where: { $0.id == id }),
@@ -379,9 +393,7 @@ enum SidebarHost {
                     }
                     changed()
                     // …and go to it, as new marks do.
-                    try? await Task.sleep(for: .seconds(3))
-                    _ = await MarkSave.deliver(to: [target.id], store: store, aki: selfCommand)
-                    changed()
+                    await courier.later([target.id], auto: true, wait: 3)
                 }
             default:
                 forShell.append(action)
@@ -399,5 +411,102 @@ enum SidebarHost {
     private static func emit(_ value: [String: SidebarAction]) {
         print(encode(value))
         fflush(stdout)
+    }
+}
+
+/// Sends marks to their sessions and keeps how it went for the send buttons (the Mac's
+/// deliver and deliverLater): one send at a time per session; the wait before marks go
+/// by themselves starts over with each new one; a busy session gets them once it's free.
+actor Courier {
+    private let store: AnnotationStore
+    private let feed: AsyncStream<SidebarHost.Event>.Continuation
+    private let live: Bool
+    private var delivery: [String: DeliveryState] = [:]
+    private var deliverAt: [String: DeliverWindow] = [:]
+    private var sending: Set<String> = []
+    private var sendAfter: Set<String> = []
+    private var waits: [String: Task<Void, Never>] = [:]
+
+    init(store: AnnotationStore, feed: AsyncStream<SidebarHost.Event>.Continuation, live: Bool) {
+        self.store = store
+        self.feed = feed
+        self.live = live
+    }
+
+    private func publish() { feed.yield(.delivery(delivery, deliverAt)) }
+
+    private func terminals() async -> [AgentTerminal] {
+        await SidebarHost.sessions(store: store, deliverHeld: false)
+    }
+
+    /// "Send now": straight into each session's tab, busy or not.
+    func now(_ ids: [String]) async {
+        for id in ids {
+            waits[id]?.cancel()
+            waits[id] = nil
+            deliverAt[id] = nil
+        }
+        publish()
+        for id in ids { await send(id) }
+    }
+
+    /// After new marks: once the wait is over, each session gets them, right away if
+    /// it's free, else when it stops working (as long as some haven't gone).
+    func later(_ ids: [String], auto: Bool, wait: Double) {
+        guard auto else { return }
+        for id in ids {
+            waits[id]?.cancel()
+            deliverAt[id] = DeliverWindow(start: Date(), end: Date().addingTimeInterval(wait))
+            waits[id] = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                while let self, !Task.isCancelled {
+                    guard let terminal = await self.terminals().first(where: { $0.id == id }), terminal.undelivered > 0 else { break }
+                    // (Asking you something: not until you've answered.)
+                    if terminal.state != .working, terminal.state != .shell, terminal.state != .waiting {
+                        await self.ended(id)
+                        await self.send(id)
+                        return
+                    }
+                    try? await Task.sleep(for: .seconds(2))
+                }
+                await self?.ended(id)
+            }
+        }
+        publish()
+    }
+
+    private func ended(_ id: String) {
+        guard waits[id] != nil else { return }
+        waits[id] = nil
+        deliverAt[id] = nil
+        publish()
+    }
+
+    private func send(_ id: String) async {
+        // One at a time: asked meanwhile, it goes again once this one is over.
+        guard !sending.contains(id) else { sendAfter.insert(id); return }
+        sending.insert(id)
+        delivery[id] = .sending
+        publish()
+        repeat {
+            sendAfter.remove(id)
+            if live {
+                let result = await MarkSave.deliver(to: [id], store: store, aki: selfCommand)
+                delivery[id] = result.reached.contains(id) ? .sent : result.held.contains(id) ? .held : .failed
+            } else {
+                try? await Task.sleep(for: .seconds(1))
+                delivery[id] = .sent
+            }
+        } while sendAfter.contains(id)
+        sending.remove(id)
+        publish()
+        if live { feed.yield(.terminals(await terminals())) }
+        // How it went, shown for three seconds (unless another send starts meanwhile).
+        let shown = delivery[id]
+        try? await Task.sleep(for: .seconds(3))
+        if !sending.contains(id), delivery[id] == shown {
+            delivery[id] = nil
+            publish()
+        }
     }
 }

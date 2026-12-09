@@ -474,7 +474,9 @@ export class Marking {
             crop: m.crop ?? null,
         }));
         try {
-            this.lastResult = await this._aki.saveMarks(requests);
+            // With the bar on, it sends them after the wait (its countdown); else at once.
+            const later = !!this.deliverLater;
+            this.lastResult = await this._aki.saveMarks(requests, {deliver: !later});
             const reached = this.lastResult.delivered?.length ?? 0;
             const names = (this.lastResult.sessions ?? []).map(id => this._terminal(id)?.name).filter(Boolean).join(', ');
             // Marks whose session closed weren't saved: back in the queue, never lost.
@@ -482,6 +484,9 @@ export class Marking {
             if (failed.length) {
                 this.queue.unshift(...failed);
                 Main.notify('Aki', _('This session closed. Choose another destination.'));
+            } else if (later) {
+                // How the send goes shows on the bar (as on the Mac).
+                this.deliverLater(this.lastResult.sessions ?? []);
             } else if ((this.lastResult.sessions ?? []).some(id => !(this.lastResult.delivered ?? []).includes(id) && !(this.lastResult.held ?? []).includes(id))) {
                 // Saved, not typed yet: Aki tries again in a moment.
                 Main.notify('Aki', `${_("Couldn't find its tab")}${names ? ` · ${names}` : ''}`);

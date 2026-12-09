@@ -1,4 +1,5 @@
 import AkiCore
+import AkiText
 import Foundation
 
 /// The sidebar's settings, under the same names on every system (the Mac app's keys),
@@ -29,8 +30,14 @@ public struct SidebarPreferences: Equatable, Sendable {
     public var hiddenUsage: Set<String> = []
     /// Where along its edge the bar sits (0 the start, 1 the end).
     public var alongFraction = 0.5
+    /// Marks go to their session by themselves, `waitIdleSeconds` after the last one.
+    public var autoDeliver = true
+    public var waitIdleSeconds = 3
 
     public init() {}
+
+    /// The wait, as the send button shows it ("3 s", "instant").
+    public var waitLabel: String { waitIdleSeconds == 0 ? L10n.t("instant") : "\(waitIdleSeconds) s" }
 
     public var showUsage: Bool { content != .sessions }
     public var showSessions: Bool { content.showsSessions }
@@ -86,6 +93,8 @@ public struct SidebarPreferences: Equatable, Sendable {
         public static let usageChoices = "usageChoices"
         public static let hiddenUsage = "hiddenUsage"
         public static let along = "sidebarAlong"
+        public static let autoDeliver = "autoDeliver"
+        public static let waitIdle = "waitIdleSeconds"
     }
 
     /// Aki's defaults domain, shared with the Mac app's and the `aki` command's.
@@ -121,6 +130,8 @@ public struct SidebarPreferences: Equatable, Sendable {
         p.usageChoices = defaults.dictionary(forKey: Key.usageChoices) as? [String: String] ?? [:]
         p.hiddenUsage = Set(defaults.stringArray(forKey: Key.hiddenUsage) ?? [])
         p.alongFraction = defaults.object(forKey: Key.along) as? Double ?? 0.5
+        p.autoDeliver = defaults.object(forKey: Key.autoDeliver) as? Bool ?? true
+        p.waitIdleSeconds = max(0, defaults.object(forKey: Key.waitIdle) as? Int ?? 3)
         return p
     }
 
@@ -149,6 +160,8 @@ public struct SidebarPreferences: Equatable, Sendable {
         if usageChoices != old.usageChoices { defaults.set(usageChoices, forKey: Key.usageChoices) }
         if hiddenUsage != old.hiddenUsage { defaults.set(Array(hiddenUsage).sorted(), forKey: Key.hiddenUsage) }
         if alongFraction != old.alongFraction { defaults.set(alongFraction, forKey: Key.along) }
+        if autoDeliver != old.autoDeliver { defaults.set(autoDeliver, forKey: Key.autoDeliver) }
+        if waitIdleSeconds != old.waitIdleSeconds { defaults.set(waitIdleSeconds, forKey: Key.waitIdle) }
         defaults.synchronize()
     }
 }

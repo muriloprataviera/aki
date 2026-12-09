@@ -4,6 +4,16 @@ import Foundation
 
 /// Everything the bar shows comes from here: the data (sessions, limits, settings) and
 /// what the pointer is doing.
+/// A send's state on its button (the Mac's).
+public enum DeliveryState: String, Codable, Sendable { case sending, sent, pasted, held, failed }
+
+/// A wait before marks go by themselves.
+public struct DeliverWindow: Equatable, Sendable {
+    public var start: Date
+    public var end: Date
+    public init(start: Date, end: Date) { self.start = start; self.end = end }
+}
+
 public struct SidebarInputs: Sendable {
     public var terminals: [AgentTerminal] = []
     public var usage: [UsageLimits] = []
@@ -26,6 +36,12 @@ public struct SidebarInputs: Sendable {
     public var sent: [String: SentTotal] = [:]
     /// Every open session by folder (the "by agent" rings group them).
     public var sessions: [AgentSession] = []
+    /// How each session's last send went, shown on its send button a few seconds.
+    public var delivery: [String: DeliveryState] = [:]
+    /// Sessions whose marks go by themselves soon: the wait's start and end.
+    public var deliverAt: [String: DeliverWindow] = [:]
+    /// Sessions in an AI's own app (the Claude or Codex app), not a terminal.
+    public var viaApp: Set<String> = []
     /// The first look for sessions is done (before it, the bar stays a pill).
     public var loaded = false
     /// The screen the bar sits on and the part of it windows may use (screen
@@ -566,7 +582,7 @@ private struct Builder {
         let half = Double(SidebarLayout.ring) * s / 2
         add(scaled(shape(id + ".todo", .pill, c.x + half + px(14), c.y - half - px(6)) {
             $0.anchor = "topRight"
-            $0.icon = "aki.pin"
+            $0.icon = "aki.mark"
             $0.size = px(9)
             $0.spans = [SceneSpan("\(count) " + L10n.t("to do"), size: px(8.5), weight: 700, color: SidebarLook.paper, mono: true)]
             $0.fill = SidebarLook.ink
@@ -611,7 +627,7 @@ private struct Builder {
         })
         add(shape(id + ".destination.tag", .pill, c.x, c.y - h / 2 - px(11) + px(6.5)) {
             $0.anchor = "center"
-            $0.icon = "aki.pin"
+            $0.icon = "aki.mark"
             $0.size = px(10)
             $0.spans = [SceneSpan(L10n.t("destination").uppercased(), size: px(7.5), weight: 800, color: SidebarLook.ink, tracking: px(0.5))]
             $0.fill = SidebarLook.paper

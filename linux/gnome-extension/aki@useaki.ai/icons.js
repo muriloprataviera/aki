@@ -2,6 +2,8 @@
 // Aki's icons, drawn with Cairo (the Mac's are Apple's symbols, which can't ship here).
 // Each draws in a box `size` wide centred on (cx, cy), in the colour already set.
 
+import GLib from 'gi://GLib';
+
 const TAU = Math.PI * 2;
 
 function stroke(cr, k, width = 0.11) {
@@ -122,6 +124,39 @@ const ICONS = {
         cr.setFillRule(1);
         cr.fill();
     },
+    // Aki's mark in colour (the Mac's pin): red bubble, white edge, dark dot, soft shadow.
+    'aki.mark'(cr, k) {
+        const u = k / 53;
+        const P = (x, y) => [(x - 42.5) * u, (y - 40.5) * u];
+        const bubble = () => {
+            const [cx, cy] = P(42, 40), r = 24 * u;
+            cr.newPath();
+            cr.arc(cx, cy, r, -Math.PI / 2, Math.atan2(60.2 - 40, 29 - 42));
+            cr.lineTo(...P(18, 65));
+            cr.lineTo(...P(22, 54.4));
+            cr.arc(cx, cy, r, Math.atan2(54.4 - 40, 22 - 42), 3 * Math.PI / 2);
+            cr.closePath();
+        };
+        cr.save();
+        cr.translate(0, 1);
+        bubble();
+        cr.setSourceRGBA(0, 0, 0, 0.3);
+        cr.setLineWidth(6 * u);
+        cr.setLineJoin(1);
+        cr.strokePreserve();
+        cr.restore();
+        bubble();
+        cr.setSourceRGBA(1, 1, 1, 1);
+        cr.setLineWidth(4 * u);
+        cr.setLineJoin(1);
+        cr.strokePreserve();
+        cr.setSourceRGBA(1, 0x3b / 255, 0x1f / 255, 1);
+        cr.fill();
+        const [dx, dy] = P(42, 40);
+        circle(cr, dx, dy, 8 * u);
+        cr.setSourceRGBA(0x14 / 255, 0x14 / 255, 0x14 / 255, 1);
+        cr.fill();
+    },
     dot(cr, k) {
         circle(cr, 0, 0, 0.5 * k);
         cr.fill();
@@ -167,6 +202,82 @@ const ICONS = {
         cr.closePath();
         cr.fill();
     },
+    // The tray with lines in it (marks already with the agent).
+    'tray.full'(cr, k) {
+        ICONS.tray(cr, k);
+        cr.save();
+        cr.setOperator(0);  // clear: two lines cut out of it
+        cr.setLineWidth(Math.max(1, 0.08 * k));
+        for (const y of [-0.18, -0.04]) {
+            cr.moveTo(-0.2 * k, y * k);
+            cr.lineTo(0.2 * k, y * k);
+        }
+        cr.stroke();
+        cr.restore();
+    },
+    // A spinner: an arc turning with the clock (its card repaints while one shows).
+    spinner(cr, k) {
+        const turn = (GLib.get_monotonic_time() / 1e6 * 1.6 % 1) * TAU;
+        cr.arc(0, 0, 0.36 * k, turn, turn + TAU * 0.7);
+        stroke(cr, k, 0.13);
+    },
+    'checkmark.circle.fill'(cr, k) {
+        circle(cr, 0, 0, 0.46 * k);
+        cr.fill();
+        cr.save();
+        cr.setOperator(0);
+        cr.moveTo(-0.2 * k, 0.02 * k);
+        cr.lineTo(-0.05 * k, 0.17 * k);
+        cr.lineTo(0.22 * k, -0.14 * k);
+        stroke(cr, k, 0.12);
+        cr.restore();
+    },
+    'text.cursor'(cr, k) {
+        cr.moveTo(0, -0.38 * k);
+        cr.lineTo(0, 0.38 * k);
+        cr.moveTo(-0.16 * k, -0.42 * k);
+        cr.curveTo(-0.04 * k, -0.42 * k, 0, -0.38 * k, 0, -0.3 * k);
+        cr.curveTo(0, -0.38 * k, 0.04 * k, -0.42 * k, 0.16 * k, -0.42 * k);
+        cr.moveTo(-0.16 * k, 0.42 * k);
+        cr.curveTo(-0.04 * k, 0.42 * k, 0, 0.38 * k, 0, 0.3 * k);
+        cr.curveTo(0, 0.38 * k, 0.04 * k, 0.42 * k, 0.16 * k, 0.42 * k);
+        stroke(cr, k, 0.1);
+    },
+    'hand.raised.fill'(cr, k) {
+        // Four fingers and a thumb on a palm.
+        for (const [x, top] of [[-0.21, -0.26], [-0.07, -0.4], [0.07, -0.42], [0.21, -0.32]]) {
+            cr.newSubPath();
+            cr.arc(x * k, top * k, 0.06 * k, Math.PI, 0);
+            cr.lineTo((x + 0.06) * k, 0.05 * k);
+            cr.lineTo((x - 0.06) * k, 0.05 * k);
+            cr.closePath();
+        }
+        cr.fill();
+        cr.moveTo(-0.27 * k, 0);
+        cr.lineTo(0.27 * k, 0);
+        cr.curveTo(0.27 * k, 0.32 * k, 0.15 * k, 0.44 * k, 0, 0.44 * k);
+        cr.curveTo(-0.15 * k, 0.44 * k, -0.27 * k, 0.32 * k, -0.27 * k, 0);
+        cr.closePath();
+        cr.fill();
+        cr.moveTo(0.24 * k, 0.12 * k);
+        cr.lineTo(0.42 * k, -0.06 * k);
+        stroke(cr, k, 0.12);
+    },
+    'exclamationmark.triangle.fill'(cr, k) {
+        cr.moveTo(0, -0.42 * k);
+        cr.lineTo(0.46 * k, 0.38 * k);
+        cr.lineTo(-0.46 * k, 0.38 * k);
+        cr.closePath();
+        cr.fill();
+        cr.save();
+        cr.setOperator(0);
+        cr.moveTo(0, -0.12 * k);
+        cr.lineTo(0, 0.1 * k);
+        stroke(cr, k, 0.11);
+        circle(cr, 0, 0.24 * k, 0.055 * k);
+        cr.fill();
+        cr.restore();
+    },
     send(cr, k) {
         cr.moveTo(-0.42 * k, -0.36 * k);
         cr.lineTo(0.44 * k, 0);
@@ -204,7 +315,11 @@ export function drawIcon(cr, name, cx, cy, size) {
         return false;
     cr.save();
     cr.translate(cx, cy);
+    // In a group of its own: an icon's cut-outs (clear) never reach what's under it.
+    cr.pushGroup();
     draw(cr, size);
+    cr.popGroupToSource();
+    cr.paint();
     cr.restore();
     return true;
 }
