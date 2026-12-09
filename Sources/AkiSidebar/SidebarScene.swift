@@ -22,6 +22,9 @@ public struct SidebarScene: Codable, Equatable, Sendable {
     public var marking: Bool
     /// The top bar pin's menu (SidebarSession.pinMenu).
     public var pinMenu: [SidebarMenuItem]?
+    /// The sessions in the bar's order with their number and colour, for marking: a mark
+    /// takes its ring's colour, and Tab walks them as the rings go.
+    public var sessions: [SceneSession]?
 
     public init(frame: SceneRect, expanded: Bool, input: [SceneRect], shapes: [SceneShape], card: SceneCard?,
                 cursor: String = "default", hidden: Bool = false, marking: Bool = true) {
@@ -331,3 +334,15 @@ public struct CardStyle: Codable, Equatable, Sendable {
     public init() {}
 }
 
+/// A session as marking shows it: its ring's number and colour.
+public struct SceneSession: Codable, Equatable, Sendable {
+    public var id: String
+    public var number: Int?
+    public var hue: RGBA
+
+    public init(id: String, number: Int?, hue: RGBA) {
+        self.id = id
+        self.number = number
+        self.hue = hue
+    }
+}

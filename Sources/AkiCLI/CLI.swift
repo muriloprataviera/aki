@@ -187,9 +187,10 @@ public enum CLI {
                 var last = ""
                 repeat {
                     let pending = await store.list(.init(status: "pending")).annotations
-                    let terminals = AgentSessions.terminals(pending: pending)
+                    // (A test's own sessions under AKI_SIDEBAR_FIXTURE: none of this computer's.)
+                    let terminals = HistoryHost.terminals(pending: pending)
                     // Marks held while their agent asked you something: they go once it stops.
-                    if arguments.contains("--watch"), pending.contains(where: { $0["delivery_held"] == .bool(true) }) {
+                    if arguments.contains("--watch"), !HistoryHost.fixture, pending.contains(where: { $0["delivery_held"] == .bool(true) }) {
                         _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: selfCommand)
                     }
                     let line = json(.array(terminals.map(terminalJSON)))
@@ -309,10 +310,11 @@ public enum CLI {
             let store = AnnotationStore(directory: AkiHome.default.url)
             var result = MarkSave.Result()
             if !requests.isEmpty {
-                result = await MarkSave.save(requests, terminals: AgentSessions.terminals(), store: store)
+                result = await MarkSave.save(requests, terminals: HistoryHost.terminals(), store: store)
             }
             var delivery = MarkSave.Delivery()
-            if arguments.contains("--deliver"), !result.sessions.isEmpty {
+            // (A test types into no terminal.)
+            if arguments.contains("--deliver"), !HistoryHost.fixture, !result.sessions.isEmpty {
                 delivery = await MarkSave.deliver(to: result.sessions, store: store, aki: selfCommand)
             }
             print(json(.object([

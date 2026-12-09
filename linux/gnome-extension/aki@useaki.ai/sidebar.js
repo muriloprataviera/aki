@@ -894,6 +894,8 @@ export class Sidebar {
     constructor(aki, marking, settings) {
         this._aki = aki;
         this._marking = marking;
+        // Marking colours each session as its ring, and walks them in the bar's order.
+        marking.sessionLook = () => this._scene?.sessions ?? [];
         // New marks wait their turn with the bar (the countdown on their send button).
         marking.deliverLater = ids => this._send({deliverLater: ids});
         this._settings = settings;

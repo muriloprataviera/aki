@@ -15,13 +15,13 @@ import {_} from './aki.js';
 
 // Aki's session colours (the Mac app's): earthy, never the pointer's red.
 const HUES = ['#6F93BD', '#D9A441', '#8FAE86', '#A587B0', '#C97B5C', '#5FA3A0', '#CF8E98', '#A9A35E', '#CDB98F', '#8C877C'];
-const RED = '#FF3B1F';
-const DRAG = 4;
+const DRAG = 5;
+const PIN = 26;
 
 /** A session's steady colour (FNV-1a of its id, as on the Mac when it has no number). */
 export function hueOf(id) {
     if (!id)
-        return '#A39E93';  // (a plain colour: Pango's markup takes no rgba())
+        return '#FFFFFF';  // no session: white, as on the Mac (Pango's markup takes no rgba())
     let hash = 0xcbf29ce484222325n;
     for (const byte of new TextEncoder().encode(id))
         hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
@@ -102,6 +102,7 @@ export class Marking {
                 return;
             }
             this._grab = grab;
+            this._grabId = (this._grabId ?? 0) + 1;
             this._windows = windowsNow();
             this._build();
             this._loadTerminals();
@@ -137,28 +138,27 @@ export class Marking {
         } catch (e) {
             this._terminals = [];
         }
-        // Newest first; the last chosen stays the default while it's open.
-        this._terminals.sort((a, b) => (b.last_used ?? 0) - (a.last_used ?? 0));
+        // The bar's order (as the rings go), the rest newest first; the last chosen stays the
+        // default while it's open.
+        const order = (this.sessionLook?.() ?? []).map(s => s.id);
+        const rank = t => (order.includes(t.id) ? order.indexOf(t.id) : order.length);
+        this._terminals.sort((a, b) => rank(a) - rank(b) || (b.last_used ?? 0) - (a.last_used ?? 0));
         const last = this._settings.get_string('last-destination');
         if (!this._terminals.some(t => t.id === this._destination))
             this._destination = this._terminals.find(t => t.id === last)?.id ?? this._terminals.find(t => t.in_orca)?.id ?? this._terminals[0]?.id ?? null;
         if (this._editing && !this._editing.destination)
             this._editing.destination = this._destination;
-        this._adoptOrphans();
         this._refresh();
     }
 
-    /** Queued marks whose session closed go where you're sending now (Tab picks it). */
-    _adoptOrphans() {
-        if (!this._terminals.length || !this._destination)
-            return;
-        for (const mark of this.queue) {
-            if (!this._terminals.some(t => t.id === mark.destination)) {
-                mark.destination = this._destination;
-                // Rescued: it keeps following your choice (Tab) until it's sent.
-                mark.rescued = true;
-            }
+    /** A session's colour: its ring's (the bar's core gives them), else its steady one. */
+    _hue(id) {
+        const look = this.sessionLook?.().find(s => s.id === id);
+        if (look) {
+            const h = v => v.toString(16).padStart(2, '0');
+            return `#${h(look.hue.r)}${h(look.hue.g)}${h(look.hue.b)}`;
         }
+        return hueOf(id);
     }
 
     _terminal(id) {
@@ -181,6 +181,13 @@ export class Marking {
             style: `background-image: url("file://${this._grab.path}"); background-size: contain;`,  // (fits the widget: CSS px would be scaled again on a HiDPI screen)
         });
         this._overlay.add_child(frozen);
+        // Barely dimmed, as a picture, and a thin red frame: you're marking (the Mac's).
+        this._overlay.add_child(new St.Widget({x: 0, y: 0, width: global.stage.width, height: global.stage.height,
+            style: 'background-color: rgba(0, 0, 0, 0.06);'}));
+        for (const m of Main.layoutManager.monitors) {
+            this._overlay.add_child(new St.Widget({x: m.x, y: m.y, width: m.width, height: m.height,
+                style: 'border: 2px solid rgba(255, 59, 31, 0.9);'}));
+        }
         this._hover = new St.Widget({style_class: 'aki-hover', visible: false});
         this._hoverLabel = new St.Label({style_class: 'aki-hover-label', visible: false});
         this._rubber = new St.Widget({style_class: 'aki-rubber', visible: false});
@@ -211,11 +218,12 @@ export class Marking {
         if (!this._overlay)
             return;
         this._marks.destroy_all_children();
-        const shown = [...this.queue, ...(this._editing ? [this._editing] : [])];
+        // Only this picture's marks: ones from an earlier round would sit on other things.
+        const shown = [...this.queue.filter(m => m.grab === this._grabId), ...(this._editing ? [this._editing] : [])];
         for (const mark of shown)
-            this._marks.add_child(markActor(mark, mark === this._editing));
+            this._marks.add_child(markActor(mark, this._hue(mark.destination)));
         const terminal = this._terminal(this._editing?.destination ?? this._destination);
-        const hue = hueOf(terminal?.id);
+        const hue = this._hue(terminal?.id);
         const count = this.queue.length;
         this._barSession.clutter_text.set_markup(
             `<span foreground="${hue}">●</span>  <b>${escape(terminal ? `${terminal.agent_name} · ${terminal.name}` : _('No destination'))}</b>` +
@@ -231,12 +239,14 @@ export class Marking {
     _showCard() {
         const mark = this._editing;
         const terminal = this._terminal(mark.destination);
-        const hue = hueOf(terminal?.id);
+        const hue = this._hue(terminal?.id);
         if (!this._card) {
             this._card = new St.BoxLayout({style_class: 'aki-card', vertical: true, reactive: true});
             this._cardHead = new St.Label({style_class: 'aki-card-head'});
             this._entry = new St.Entry({style_class: 'aki-entry', hint_text: _('What should change here?'), can_focus: true});
             this._entry.clutter_text.set_single_line_mode(false);
+            this._entry.clutter_text.set_line_wrap(true);
+            this._entry.clutter_text.set_line_wrap_mode(2);  // word, else char
             this._entry.clutter_text.set_activatable(false);
             this._entry.clutter_text.connect('key-press-event', (_a, event) => this._key(event));
             this._entry.clutter_text.connect('text-changed', () => this._changed());
@@ -316,6 +326,8 @@ export class Marking {
         if (this._pressed) {
             const r = rectBetween(this._pressed, {x, y});
             if (r.width >= DRAG || r.height >= DRAG) {
+                const hue = this._hue(this._destination);
+                this._rubber.set_style(`border: 2px dashed ${hue}; background-color: ${rgba(hue, 0.12)};`);
                 this._rubber.set_position(r.x, r.y);
                 this._rubber.set_size(r.width, r.height);
                 this._rubber.show();
@@ -358,7 +370,8 @@ export class Marking {
         }
         this._editing = {
             kind: area ? 'area' : 'point',
-            rect: area ? r : {x: x - 1, y: y - 1, width: 2, height: 2},
+            rect: area ? r : {x, y, width: 0, height: 0},
+            grab: this._grabId,
             number: this.queue.length + 1,
             destination: this._destination,
             comment: '',
@@ -382,7 +395,9 @@ export class Marking {
         if (symbol === Clutter.KEY_Return || symbol === Clutter.KEY_KP_Enter) {
             if ((event.get_state() & Clutter.ModifierType.SHIFT_MASK) !== 0)
                 return Clutter.EVENT_PROPAGATE; // a line break in the comment
-            if (control)
+            // ⏎ with nothing written sends everything (as on the Mac); with words, queues it.
+            const empty = !(this._entry?.get_text().trim());
+            if (control || (this._editing && empty) || (!this._editing && this.queue.length))
                 this.sendAll();
             else
                 this._commit(true);
@@ -392,6 +407,11 @@ export class Marking {
     }
 
     escape() {
+        // Words written: they go first; then the mark.
+        if (this._editing && this._entry?.get_text()) {
+            this._entry.set_text('');
+            return;
+        }
         if (this._editing) {
             this._editing = null;
             this._hideCard();
@@ -407,15 +427,13 @@ export class Marking {
         const current = this._editing?.destination ?? this._destination;
         const i = this._terminals.findIndex(t => t.id === current);
         const next = this._terminals[(i + step + this._terminals.length) % this._terminals.length].id;
-        const orphans = this.queue.filter(m => m.rescued || !this._terminals.some(t => t.id === m.destination));
+        // Marks queued for a session that closed: only your Tab moves them (never by themselves).
+        const orphans = this.queue.filter(m => !this._terminals.some(t => t.id === m.destination));
         this._destination = next;
         if (this._editing)
             this._editing.destination = next;
-        // (Marks queued for a session that closed follow the choice too.)
-        for (const mark of orphans) {
+        for (const mark of orphans)
             mark.destination = next;
-            mark.rescued = true;
-        }
         this._refresh();
     }
 
@@ -514,24 +532,22 @@ function keyChip(key, label) {
     return box;
 }
 
-function markActor(mark, editing) {
-    const hue = hueOf(mark.destination);
+/** A mark as the Mac draws it: the area (its colour, 14%, a 2 px edge) and the pin (26 px in
+ * the session's colour, white ring and number), kept on the mark's screen. */
+function markActor(mark, hue) {
     const group = new St.Widget();
     if (mark.kind === 'area') {
-        const box = new St.Widget({
+        group.add_child(new St.Widget({
             x: mark.rect.x, y: mark.rect.y, width: mark.rect.width, height: mark.rect.height,
-            style: `background-color: ${rgba(hue.startsWith('#') ? hue : '#ffffff', 0.22)}; border: 1.5px solid ${hue}; border-radius: 3px;`,
-        });
-        group.add_child(box);
+            style: `background-color: ${rgba(hue, 0.14)}; border: 2px solid ${hue};`,
+        }));
     }
-    const badge = new St.Label({
-        text: String(mark.number),
-        style_class: 'aki-pin',
-        style: `background-color: ${mark.kind === 'point' && editing ? RED : hue};`,
-    });
-    const size = 24;
-    badge.set_position(Math.round(mark.kind === 'point' ? mark.rect.x + mark.rect.width / 2 - size / 2 : mark.rect.x - size / 2),
-        Math.round(mark.kind === 'point' ? mark.rect.y + mark.rect.height / 2 - size / 2 : mark.rect.y - size / 2));
+    const badge = new St.Label({text: String(mark.number), style_class: 'aki-pin', style: `background-color: ${hue};`});
+    const m = monitorAt(mark.rect.x + mark.rect.width / 2, mark.rect.y + mark.rect.height / 2);
+    const cx = mark.kind === 'point' ? mark.rect.x : mark.rect.x, cy = mark.rect.y;
+    const x = Math.max(m.x, Math.min(cx - PIN / 2, m.x + m.width - PIN));
+    const y = Math.max(m.y, Math.min(cy - PIN / 2, m.y + m.height - PIN));
+    badge.set_position(Math.round(x), Math.round(y));
     group.add_child(badge);
     return group;
 }

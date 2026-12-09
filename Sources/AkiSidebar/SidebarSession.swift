@@ -386,6 +386,12 @@ public final class SidebarSession {
     public var scene: SidebarScene {
         var scene = SidebarComposer.scene(inputs, effectivePointer)
         scene.pinMenu = pinMenu()
+        let selection = inputs.selection
+        scene.sessions = inputs.terminals.enumerated()
+            .map { (index: $0.offset, terminal: $0.element, number: selection.number(of: $0.element.id)) }
+            .sorted { ($0.number ?? Int.max, $0.index) < ($1.number ?? Int.max, $1.index) }
+            .map { SceneSession(id: $0.terminal.id, number: $0.number,
+                                hue: $0.number.map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: $0.terminal.id)) }
         return scene
     }
 
