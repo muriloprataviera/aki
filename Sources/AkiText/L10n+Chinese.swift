@@ -1,6 +1,7 @@
 // Simplified Chinese strings for Aki's interface (keys are the English text).
 extension L10n {
     static let chinese: [String: String] = [
+        "Couldn't open it": "无法打开",
         "Aki is always on: the bar at the edge of your screen and the pin in the top bar. Press {mark} to mark, {history} for the history.": "Aki 一直在运行：屏幕边缘的侧栏和顶栏里的图钉。按 {mark} 标记，按 {history} 打开历史。",
         "Aki's shortcuts in GNOME.": "Aki 在 GNOME 中的快捷键。",
         "Aki's windows change now; the bar and its menus the next time you log in.": "Aki 的窗口立即切换；侧栏和菜单在下次登录时切换。",

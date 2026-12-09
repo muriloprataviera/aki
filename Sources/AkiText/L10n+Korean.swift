@@ -1,6 +1,7 @@
 // Korean strings for Aki's interface (keys are the English text).
 extension L10n {
     static let korean: [String: String] = [
+        "Couldn't open it": "열 수 없어요",
         "Aki is always on: the bar at the edge of your screen and the pin in the top bar. Press {mark} to mark, {history} for the history.": "Aki는 항상 켜져 있어요: 화면 가장자리의 바와 상단 바의 핀. {mark}로 표시하고, {history}로 기록을 열어요.",
         "Aki's shortcuts in GNOME.": "GNOME에서 쓰는 Aki 단축키.",
         "Aki's windows change now; the bar and its menus the next time you log in.": "Aki 창은 바로 바뀌고, 바와 메뉴는 다음 로그인 때 바뀌어요.",

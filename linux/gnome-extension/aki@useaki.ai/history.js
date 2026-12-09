@@ -43,6 +43,7 @@ menubutton.aki-act > button { min-width: 20px; min-height: 20px; padding: 0; bor
 .aki-filter-clear { min-width: 16px; min-height: 16px; padding: 0; border-radius: 99px; background: alpha(black, 0.08); color: alpha(black, 0.6); }
 .aki-filter-clear:hover { background: alpha(black, 0.75); color: white; }
 .aki-day { font-size: 9px; font-weight: 700; letter-spacing: 0.6px; color: alpha(white, 0.4); padding: 4px 12px 2px 12px; background: rgb(15, 15, 15); }
+.aki-day-stuck { box-shadow: 0 1px 0 alpha(white, 0.06); }
 .aki-row { border-radius: 8px; padding: 6px 7px; margin: 2px 24px 2px 12px; border: 1px solid transparent; background: transparent; transition: background 100ms ease-out, border-color 100ms ease-out; }
 .aki-row:hover { background: alpha(white, 0.11); border-color: alpha(white, 0.14); }
 .aki-row.ticked { background: alpha(white, 0.07); border-color: alpha(white, 0.1); }
@@ -113,13 +114,20 @@ function parseArgs(argv) {
 }
 
 /** A mark's picture, 34 × 24 with round corners, cut to fill (dimmed when done). */
+const PICTURES = new Map();
 function thumbnail(path, done) {
-    let pixbuf;
-    try {
-        pixbuf = GdkPixbuf.Pixbuf.new_from_file(path);
-    } catch (e) {
-        return null;
+    // Read once, small (68 × 48, twice the drawn size): the list redraws without reading again.
+    let pixbuf = PICTURES.get(path);
+    if (pixbuf === undefined) {
+        try {
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 136, 96, true);
+        } catch (e) {
+            pixbuf = null;
+        }
+        PICTURES.set(path, pixbuf);
     }
+    if (!pixbuf)
+        return null;
     const [w, h] = [34, 24];
     const area = new Gtk.DrawingArea({content_width: w, content_height: h, valign: Gtk.Align.CENTER, opacity: done ? 0.5 : 1});
     area.set_draw_func((a, cr) => {
@@ -233,7 +241,7 @@ class HistoryWindow {
     /** Opened (again) for a session, the sessions tab, or everything. */
     open(args) {
         // The shortcut again, the window in front: it closes (as ⇧⌘H on the Mac).
-        if (args.toggle && this.window.is_active) {
+        if (args.toggle && this.window.visible) {
             this.window.close();
             return;
         }
@@ -263,9 +271,16 @@ class HistoryWindow {
         tools.append(this.filterBox);
         page.append(tools);
         const scroll = new Gtk.ScrolledWindow({vexpand: true, hscrollbar_policy: Gtk.PolicyType.NEVER});
+        this.scroll = scroll;
         this.list = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
         scroll.set_child(this.list);
-        page.append(scroll);
+        // The pinned day over the list's top.
+        const over = new Gtk.Overlay({vexpand: true});
+        over.set_child(scroll);
+        this.stuck = label('', ['aki-day', 'aki-day-stuck'], {valign: Gtk.Align.START, hexpand: true, visible: false, can_target: false});
+        over.add_overlay(this.stuck);
+        scroll.vadjustment.connect('value-changed', () => this._stickDay());
+        page.append(over);
         this.bottom = new Gtk.Box({spacing: 8});
         this.bottom.add_css_class('aki-footer');
         page.append(this.bottom);
@@ -350,31 +365,81 @@ class HistoryWindow {
                 button.remove_css_class('on');
         }
         let child;
-        while ((child = this.filterBox.get_first_child()))
-            this.filterBox.remove(child);
-        if (f) {
-            this.filterBox.append(this._filterMenu('agent', 'sparkle', _('All AIs'), f.agents));
-            this.filterBox.append(this._filterMenu('app', 'window-new-symbolic', _('All apps'), f.apps));
-            this.filterBox.append(this._filterMenu('project', 'folder-symbolic', _('All projects'), f.projects));
-            this.filterBox.append(this._filterMenu('session', 'utilities-terminal-symbolic', _('All sessions'), f.sessions));
+        // The filters only when what they offer changed (an open one stays open).
+        const filterKey = JSON.stringify([f?.agents, f?.apps, f?.projects, f?.sessions, this.filters]);
+        if (filterKey !== this._filterKey) {
+            this._filterKey = filterKey;
+            while ((child = this.filterBox.get_first_child()))
+                this.filterBox.remove(child);
+            if (f) {
+                this.filterBox.append(this._filterMenu('agent', 'sparkle', _('All AIs'), f.agents));
+                this.filterBox.append(this._filterMenu('app', 'window-new-symbolic', _('All apps'), f.apps));
+                this.filterBox.append(this._filterMenu('project', 'folder-symbolic', _('All projects'), f.projects));
+                this.filterBox.append(this._filterMenu('session', 'utilities-terminal-symbolic', _('All sessions'), f.sessions));
+            }
         }
-        while ((child = this.list.get_first_child()))
-            this.list.remove(child);
         const shown = this._shown();
-        if (!shown.length) {
-            const mark = MARK_KEYS;
-            this.list.append(label(_('Nothing here yet. Mark with {mark}.').replace('{mark}', mark), ['aki-empty'],
-                {xalign: 0.5, wrap: true, vexpand: true, valign: Gtk.Align.CENTER}));
-        }
+        // What the list should hold, each line with a key and what it shows: only lines that
+        // changed are made again (the one under the pointer, its menu open, stays as it is).
+        const wanted = [];
+        if (!shown.length)
+            wanted.push({key: 'empty', sig: MARK_KEYS, make: () => label(_('Nothing here yet. Mark with {mark}.').replace('{mark}', MARK_KEYS), ['aki-empty'],
+                {xalign: 0.5, wrap: true, vexpand: true, valign: Gtk.Align.CENTER})});
         let day = null;
         for (const m of shown) {
             if (m.day !== day) {
                 day = m.day;
-                this.list.append(label(m.dayTitle.toUpperCase(), ['aki-day']));
+                const title = m.dayTitle.toUpperCase();
+                wanted.push({key: `day:${m.day}`, sig: title, day: title, make: () => label(title, ['aki-day'])});
             }
-            this.list.append(this._row(m, shown));
+            wanted.push({key: m.id, sig: JSON.stringify([m, this.ticked.has(m.id), this.ticked.size > 0]), make: () => this._row(m, shown)});
         }
-        this._renderBottom(shown);
+        const had = new Map((this._lines ?? []).map(l => [l.key, l]));
+        const lines = wanted.map(w => {
+            const old = had.get(w.key);
+            return old && old.sig === w.sig ? old : {...w, widget: w.make()};
+        });
+        const same = lines.length === (this._lines?.length ?? -1) && lines.every((l, i) => l === this._lines[i]);
+        if (!same) {
+            const keep = new Set(lines.map(l => l.widget));
+            for (const l of this._lines ?? [])
+                if (!keep.has(l.widget))
+                    this.list.remove(l.widget);
+            // In order: each after the one before it (a widget already there just moves).
+            let before = null;
+            for (const l of lines) {
+                if (l.widget.get_parent() !== this.list)
+                    this.list.insert_child_after(l.widget, before);
+                else if (l.widget.get_prev_sibling() !== before)
+                    this.list.reorder_child_after(l.widget, before);
+                before = l.widget;
+            }
+            this._lines = lines;
+        }
+        this._shownNow = shown;
+        this._stickDay();
+        const bottomKey = JSON.stringify([f?.footer, f?.sent, [...this.ticked], shown.map(m => m.id), f?.targets]);
+        if (bottomKey !== this._bottomKey) {
+            this._bottomKey = bottomKey;
+            this._renderBottom(shown);
+        }
+    }
+
+    /** The day of the lines at the top stays pinned there while the list scrolls (the Mac's). */
+    _stickDay() {
+        const top = this.scroll.vadjustment.value;
+        let title = null;
+        for (const l of this._lines ?? []) {
+            if (!l.day)
+                continue;
+            const [ok, , y] = l.widget.translate_coordinates(this.list, 0, 0);
+            if (ok && y <= top + 1)
+                title = l.day;
+            else if (ok)
+                break;
+        }
+        this.stuck.label = title ?? '';
+        this.stuck.visible = !!title && top > 0;
     }
 
     _renderBottom(shown) {
@@ -470,7 +535,7 @@ class HistoryWindow {
         tick.add_controller(press);
         tick.connect('toggled', () => {
             if (shifted && this._lastTick) {
-                const ids = shown.map(s => s.id);
+                const ids = (this._shownNow ?? shown).map(s => s.id);
                 const [a, b] = [ids.indexOf(this._lastTick), ids.indexOf(m.id)].sort((p, q) => p - q);
                 if (a >= 0)
                     ids.slice(a, b + 1).forEach(id => (tick.active ? this.ticked.add(id) : this.ticked.delete(id)));
@@ -582,7 +647,7 @@ class HistoryWindow {
             if (shift && this._lastTick) {
                 // Every mark between the last one clicked and this one takes this one's new state.
                 const on = !this.ticked.has(m.id);
-                const ids = shown.map(s => s.id);
+                const ids = (this._shownNow ?? shown).map(s => s.id);
                 const [a, b] = [ids.indexOf(this._lastTick), ids.indexOf(m.id)].sort((p, q) => p - q);
                 if (a >= 0)
                     ids.slice(a, b + 1).forEach(id => (on ? this.ticked.add(id) : this.ticked.delete(id)));
@@ -619,25 +684,75 @@ class HistoryWindow {
         return b;
     }
 
+    /** The picture bigger, as the Mac's: the window fits it (never past it, nor past the
+     * screen); Ctrl+scroll zooms, a double-click goes between fitting and 100 %; Esc or a
+     * click elsewhere closes it. */
     _zoom(path) {
-        const win = new Gtk.Window({transient_for: this.window, modal: true, default_width: 900, default_height: 640, title: _('See it bigger')});
-        const pic = Gtk.Picture.new_for_filename(path);
-        pic.content_fit = Gtk.ContentFit.CONTAIN;
-        win.set_child(pic);
+        let pixbuf;
+        try {
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file(path);
+        } catch (e) {
+            return;
+        }
+        const monitor = Gdk.Display.get_default().get_monitor_at_surface(this.window.get_surface())?.get_geometry();
+        const room = [Math.round((monitor?.width ?? 1600) * 0.85), Math.round((monitor?.height ?? 1000) * 0.85)];
+        const fit = Math.min(1, room[0] / pixbuf.width, room[1] / pixbuf.height);
+        const win = new Gtk.Window({transient_for: this.window, title: _('See it bigger'),
+            default_width: Math.round(pixbuf.width * fit), default_height: Math.round(pixbuf.height * fit)});
+        const texture = Gdk.Texture.new_for_pixbuf(pixbuf);
+        const pic = new Gtk.Picture({paintable: texture, can_shrink: true, content_fit: Gtk.ContentFit.SCALE_DOWN});
+        const scroll = new Gtk.ScrolledWindow();
+        scroll.set_child(pic);
+        win.set_child(scroll);
+        let zoom = null;  // null: fits the window
+        const set = z => {
+            zoom = z === null ? null : Math.max(0.1, Math.min(8, z));
+            if (zoom === null) {
+                pic.set_size_request(-1, -1);
+                pic.can_shrink = true;
+                pic.content_fit = Gtk.ContentFit.SCALE_DOWN;
+            } else {
+                pic.can_shrink = false;
+                pic.content_fit = Gtk.ContentFit.FILL;
+                pic.set_size_request(Math.round(pixbuf.width * zoom), Math.round(pixbuf.height * zoom));
+            }
+        };
+        const twice = new Gtk.GestureClick();
+        twice.connect('pressed', (g, n) => n === 2 && set(zoom === null ? 1 : null));
+        pic.add_controller(twice);
+        const wheel = new Gtk.EventControllerScroll({flags: Gtk.EventControllerScrollFlags.VERTICAL});
+        wheel.connect('scroll', (c, dx, dy) => {
+            if (!(c.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK))
+                return false;
+            set((zoom ?? fit) * (dy < 0 ? 1.15 : 1 / 1.15));
+            return true;
+        });
+        win.add_controller(wheel);
+        const pinch = new Gtk.GestureZoom();
+        let from = 1;
+        pinch.connect('begin', () => (from = zoom ?? fit));
+        pinch.connect('scale-changed', (g, k) => set(from * k));
+        win.add_controller(pinch);
         const keys = new Gtk.EventControllerKey();
-        keys.connect('key-pressed', () => {
+        keys.connect('key-pressed', (c, key) => {
+            if (key !== Gdk.KEY_Escape)
+                return false;
             win.close();
             return true;
         });
         win.add_controller(keys);
+        // A click elsewhere: it goes.
+        win.connect('notify::is-active', () => !win.is_active && win.close());
         win.present();
     }
 
     async _do(args, clearTicks) {
         await run(this.aki, ['history', 'do', ...args]);
-        if (clearTicks)
+        if (clearTicks) {
             this.ticked.clear();
-        this._refresh();
+            this._render();
+        }
+        // (The feed's watcher brings the change within a second.)
     }
 
     // MARK: Sessions
@@ -730,8 +845,9 @@ class HistoryWindow {
         } catch (err) {}
         if (result.command)
             Gdk.Display.get_default().get_clipboard().set(result.command);
-        this.notice = _(result.result === 'orca' ? 'Opened in a new Orca tab.'
-            : 'Command copied: paste it in a terminal to resume the conversation.');
+        this.notice = result.result === 'orca' ? _('Opened in a new Orca tab.')
+            : result.command ? _('Command copied: paste it in a terminal to resume the conversation.')
+            : _("Couldn't open it");
         this._renderSessions();
     }
 
@@ -766,9 +882,11 @@ class HistoryWindow {
             next();
         });
         next();
+        // Closed, it only hides (as the Mac's panel): open again, it's there at once, its
+        // size kept and its feed still running.
         this.window.connect('close-request', () => {
-            proc.force_exit();
-            return false;
+            this.window.visible = false;
+            return true;
         });
         // The sessions tab, every 30 s while it shows.
         GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 30, () => {
@@ -806,10 +924,8 @@ app.connect('command-line', (a, cmdline) => {
                 TEXTS = strings.table ?? {};
             } catch (e) {}
             win = new HistoryWindow(a, aki);
-            win.window.connect('close-request', () => {
-                win = null;
-                return false;
-            });
+            // (Its window, even hidden, keeps it running.)
+            a.hold();
         }
         win.open(args);
     };

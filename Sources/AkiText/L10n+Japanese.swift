@@ -1,6 +1,7 @@
 // Japanese strings for Aki's interface (keys are the English text).
 extension L10n {
     static let japanese: [String: String] = [
+        "Couldn't open it": "開けませんでした",
         "Aki is always on: the bar at the edge of your screen and the pin in the top bar. Press {mark} to mark, {history} for the history.": "Aki は常に動いています。画面端のバーと、上部バーのピンです。{mark} でマーク、{history} で履歴を開きます。",
         "Aki's shortcuts in GNOME.": "GNOME での Aki のショートカット。",
         "Aki's windows change now; the bar and its menus the next time you log in.": "Aki のウインドウはすぐに切り替わります。バーとメニューは次回ログイン時に切り替わります。",

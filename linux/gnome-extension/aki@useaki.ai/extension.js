@@ -92,6 +92,15 @@ export default class AkiExtension extends Extension {
         } catch (e) {
             logError(e, 'Aki history');
         }
+        // Already open (it only hides when closed): the shell brings it up, GTK can't on
+        // Wayland without the shell's say-so.
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
+            const win = global.get_window_actors().map(w => w.meta_window)
+                .find(w => w.get_gtk_application_id?.() === 'ai.useaki.Aki.History');
+            if (win)
+                Main.activateWindow(win);
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     enable() {
