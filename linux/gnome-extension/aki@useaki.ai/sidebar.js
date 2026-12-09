@@ -31,6 +31,7 @@ const CURSORS = {
 };
 
 const PAPER = {r: 243, g: 239, b: 230, a: 1};
+const RED = {r: 255, g: 59, b: 31, a: 1};
 
 // MARK: Painting
 
@@ -289,12 +290,27 @@ function layCard(cr, card) {
     return {boxes, height: y + card.padding};
 }
 
+/** A session's line (the Mac's SessionLine): padding, its left column, what the end keeps. */
+const LIVE = {pad: [4, 5], column: 20, gap: 8, lineGap: 3, eye: 24};
+
+function liveEnd(cr, b) {
+    const pill = b.trailingText ? layoutSize(textLayout(cr, b.trailingText))[0] + 22 + 4 : LIVE.eye;
+    return pill + (b.chosen ? 12 : 0);
+}
+
 function itemParts(cr, b, w, st) {
+    if (b.live) {
+        const textW = w - 2 * LIVE.pad[0] - LIVE.column - LIVE.gap - liveEnd(cr, b);
+        return (b.lines ?? []).map((spans, i) => textLayout(cr, spans, {width: textW, maxLines: i === 0 ? 2 : 1}));
+    }
     const pad = b.action ? st.actionPadding : [0, 0];
     const trailing = b.trailing ? layoutSize(textLayout(cr, b.trailing))[0] + 8 + (b.trailingIcon ? 14 : 0) : 0;
-    const textW = w - 2 * pad[0] - st.dot - st.dotGap - (b.trailingText ? 60 : trailing || (b.trailingIcon ? 14 : 0));
+    // (A line with an eye keeps room for its state or its eye, whichever is wider.)
+    const end = b.secondAction ? Math.max(trailing, 24 + 6) + (b.chosen ? 12 : 0)
+        : b.trailingText ? 60 : trailing || (b.trailingIcon ? 14 : 0);
+    const textW = w - 2 * pad[0] - st.dot - st.dotGap - end;
     return b.lines ? b.lines.map(spans => textLayout(cr, spans, {width: textW}))
-        : [textLayout(cr, b.spans, {width: textW, maxLines: b.maxLines ?? 1})];
+        : [textLayout(cr, b.spans, {width: textW, maxLines: b.maxLines ?? 1, middle: !!b.middle})];
 }
 
 /** The queue box's lines: its title, then each comment (two lines at most). */
@@ -314,7 +330,7 @@ function countdownLeft(c) {
 }
 
 function headerParts(cr, b, w, st, trailingW = 0) {
-    const d = b.small ? st.smallGlyph : st.badge;
+    const d = b.small ? b.value ?? st.smallGlyph : st.badge;
     const textW = w - d - st.headerGap - trailingW;
     return (b.lines ?? []).map((spans, i) => textLayout(cr, spans, {width: textW, maxLines: i === 0 ? 2 : 1}));
 }
@@ -327,7 +343,7 @@ function blockHeight(cr, b, w, st) {
     switch (b.kind) {
     case 'header': {
         const tall = headerParts(cr, b, w, st, trailingWidth(cr, b)).reduce((sum, l) => sum + layoutSize(l)[1], 0);
-        return Math.max(b.small ? st.smallGlyph : st.badge, tall);
+        return Math.max(b.small ? b.value ?? st.smallGlyph : st.badge, tall);
     }
     case 'hairline':
         return st.hairlineWidth;
@@ -340,6 +356,11 @@ function blockHeight(cr, b, w, st) {
     case 'action':
         return layoutSize(textLayout(cr, b.spans, {width: w - st.actionIconBox - st.actionGap}))[1] + 2 * st.actionPadding[1];
     case 'item': {
+        if (b.live) {
+            const parts = itemParts(cr, b, w, st);
+            const text = parts.reduce((sum, l) => sum + layoutSize(l)[1], 0) + LIVE.lineGap * (parts.length - 1);
+            return Math.max(text, 15 + 4 + 8) + 2 * LIVE.pad[1];
+        }
         const pad = b.action ? st.actionPadding : [0, 0];
         return itemParts(cr, b, w, st).reduce((sum, l) => sum + layoutSize(l)[1], 0) + 2 * pad[1];
     }
@@ -361,7 +382,47 @@ function blockHeight(cr, b, w, st) {
     }
 }
 
-function paintBlock(cr, box, st, hovered) {
+/** A session's live dot (the Mac's LiveDot), 8 across: turning, pulsing or still. */
+function liveDot(cr, state, hue, cx, cy) {
+    const t = GLib.get_monotonic_time() / 1e6;
+    const r = 4;
+    if (state === 'working' || state === 'shell') {
+        source(cr, hue, 0.3);
+        cr.newSubPath();
+        cr.arc(cx, cy, r - 0.8, 0, Math.PI * 2);
+        cr.setLineWidth(1.6);
+        cr.stroke();
+        const a = (t % 0.9) / 0.9 * Math.PI * 2;
+        source(cr, hue);
+        cr.newSubPath();
+        cr.arc(cx, cy, r - 0.8, a - Math.PI / 2, a - Math.PI / 2 + Math.PI * 2 * 0.3);
+        cr.setLineCap(1);
+        cr.stroke();
+    } else if (state === 'waiting') {
+        const pulse = (t % 0.8) / 0.8;
+        source(cr, RED, 0.5 * (1 - pulse));
+        cr.newSubPath();
+        cr.arc(cx, cy, r * (0.7 + 1.3 * pulse), 0, Math.PI * 2);
+        cr.fill();
+        source(cr, RED);
+        cr.newSubPath();
+        cr.arc(cx, cy, r - 2, 0, Math.PI * 2);
+        cr.fill();
+    } else if (state === 'listening') {
+        source(cr, hue);
+        cr.newSubPath();
+        cr.arc(cx, cy, r - 1.75, 0, Math.PI * 2);
+        cr.setLineWidth(1.5);
+        cr.stroke();
+    } else {
+        source(cr, hue, 0.55);
+        cr.newSubPath();
+        cr.arc(cx, cy, r - 2, 0, Math.PI * 2);
+        cr.fill();
+    }
+}
+
+function paintBlock(cr, box, st, hovered, target = null) {
     const {block: b, x, y, w, h} = box;
     const rowText = (spans, tx, ty, tw, opts = {}) => {
         const l = textLayout(cr, spans, {width: tw, ...opts});
@@ -376,19 +437,22 @@ function paintBlock(cr, box, st, hovered) {
     };
     switch (b.kind) {
     case 'header': {
-        const d = b.small ? st.smallGlyph : st.badge;
+        const d = b.small ? b.value ?? st.smallGlyph : st.badge;
         if (!b.small && b.fill)
             dot(b.fill, x + d / 2, y + d / 2, d);
         source(cr, b.glyph ?? PAPER);
-        glyph(cr, b.agent, x + d / 2, y + d / 2, b.small ? st.smallGlyph : st.badgeGlyph);
+        glyph(cr, b.agent, x + d / 2, y + h / 2, b.small ? d : st.badgeGlyph);
         const trailingW = trailingWidth(cr, b);
-        if (b.trailing) {
-            const l = textLayout(cr, b.trailing);
-            drawLayout(cr, l, x + w - trailingW + 6, y + (d - layoutSize(l)[1]) / 2);
-        }
         const parts = headerParts(cr, b, w, st, trailingW);
         const total = parts.reduce((sum, l) => sum + layoutSize(l)[1], 0);
         let ty = y + Math.max(0, (h - total) / 2);
+        if (b.trailing) {
+            // On the title's line when there are two (the Mac's "2 pending"), else in the middle.
+            const l = textLayout(cr, b.trailing);
+            const lh = layoutSize(l)[1];
+            const at = parts.length > 1 ? ty + (layoutSize(parts[0])[1] - lh) / 2 : y + (d - lh) / 2;
+            drawLayout(cr, l, x + w - trailingW + 6, at);
+        }
         for (const l of parts) {
             drawLayout(cr, l, x + d + st.headerGap, ty);
             ty += layoutSize(l)[1];
@@ -543,6 +607,10 @@ function paintBlock(cr, box, st, hovered) {
         break;
     }
     case 'item': {
+        if (b.live) {
+            paintLiveItem(cr, box, st, hovered, target);
+            break;
+        }
         const pad = b.action ? st.actionPadding : [0, 0];
         if (b.action && hovered) {
             source(cr, st.hoverFill);
@@ -563,13 +631,34 @@ function paintBlock(cr, box, st, hovered) {
         } else if (b.color) {
             dot(b.color, x + pad[0] + st.dot / 2, y + pad[1] + firstH / 2, st.dot);
         }
-        if (b.trailing) {
+        const eye = b.secondAction && (hovered || !b.trailing);
+        if (b.secondAction) {
+            // Its eye: with the pointer on the line, or always when it's hidden; the
+            // check of the chosen one after it.
+            const right = x + w - pad[0] - (b.chosen ? 12 : 0);
+            box.second = [right - 24 - x, right - x];
+            if (b.chosen) {
+                source(cr, st.paper);
+                drawIcon(cr, 'check', x + w - pad[0] - 4, y + h / 2, 8);
+            }
+            if (eye) {
+                const onEye = hovered && target === b.secondAction;
+                if (onEye) {
+                    source(cr, st.paper, 0.16);
+                    roundedRect(cr, right - 24, y + (h - 16) / 2, 24, 16, 8);
+                    cr.fill();
+                }
+                source(cr, onEye ? st.paper : st.muted);
+                drawIcon(cr, b.trailingIcon, right - 12, y + h / 2, 10);
+            }
+        }
+        if (b.trailing && !eye) {
             // Its state at the right (and a check after it on the chosen one).
+            const after = b.secondAction ? (b.chosen ? 12 : 0) : b.trailingIcon ? 14 : 0;
             const l = textLayout(cr, b.trailing);
             const [tw] = layoutSize(l);
-            const after = b.trailingIcon ? 14 : 0;
             drawLayout(cr, l, x + w - pad[0] - after - tw, y + pad[1]);
-            if (b.trailingIcon) {
+            if (b.trailingIcon && !b.secondAction) {
                 source(cr, st.paper);
                 drawIcon(cr, b.trailingIcon, x + w - pad[0] - 5, y + pad[1] + firstH / 2, 8);
             }
@@ -591,7 +680,7 @@ function paintBlock(cr, box, st, hovered) {
             if (b.trailingIcon)
                 drawIcon(cr, b.trailingIcon, x + w - pad[0] - pw + 10, y + h / 2, 8);
             drawLayout(cr, l, x + w - pad[0] - pw + 17, y + (h - tlh) / 2);
-        } else if (b.trailingIcon && !b.trailing) {
+        } else if (b.trailingIcon && !b.trailing && !b.secondAction) {
             source(cr, hovered ? st.hoverText : st.keyText);
             drawIcon(cr, b.trailingIcon, x + w - pad[0] - 6, y + h / 2, 10);
         }
@@ -657,6 +746,59 @@ function paintBlock(cr, box, st, hovered) {
         break;
     default:
         rowText(b.spans, x, y, w, {maxLines: b.maxLines ?? 1});
+    }
+}
+
+function paintLiveItem(cr, box, st, hovered, target) {
+    const {block: b, x, y, w, h} = box;
+    const [px, py] = LIVE.pad;
+    const onEye = hovered && target === b.secondAction;
+    if (hovered) {
+        source(cr, st.paper, 0.08);
+        roundedRect(cr, x, y, w, h, 5);
+        cr.fill();
+    }
+    // Its agent's mark, the live dot under it.
+    const cx = x + px + LIVE.column / 2;
+    source(cr, st.paper);
+    glyph(cr, b.agent, cx, y + py + 7.5, 15);
+    liveDot(cr, b.live, b.color ?? PAPER, cx, y + py + 15 + 4 + 4);
+    let ty = y + py;
+    const tx = x + px + LIVE.column + LIVE.gap;
+    for (const l of itemParts(cr, b, w, st)) {
+        drawLayout(cr, l, tx, ty);
+        ty += layoutSize(l)[1] + LIVE.lineGap;
+    }
+    let right = x + w - px;
+    if (b.chosen) {
+        source(cr, st.paper);
+        drawIcon(cr, 'check', right - 4, y + h / 2, 8);
+        right -= 12;
+    }
+    if (b.trailingText) {
+        // "Show": its eye and the word on a pill, filled under the pointer.
+        const l = textLayout(cr, onEye ? b.trailingText.map(s => ({...s, color: st.ink})) : b.trailingText);
+        const [tw, tlh] = layoutSize(l);
+        const pw = tw + 22, ph = 20;
+        box.second = [right - pw - x, right - x];
+        source(cr, st.paper, onEye ? 0.95 : 0.14);
+        roundedRect(cr, right - pw, y + (h - ph) / 2, pw, ph, ph / 2);
+        cr.fill();
+        source(cr, onEye ? (st.ink) : st.paper);
+        drawIcon(cr, b.trailingIcon ?? 'eye', right - pw + 10, y + h / 2, 8);
+        drawLayout(cr, l, right - pw + 17, y + (h - tlh) / 2);
+    } else if (b.trailingIcon) {
+        box.second = [right - LIVE.eye - x, right - x];
+    }
+    if (!b.trailingText && hovered && b.trailingIcon) {
+        // The eye shows with the pointer on the line.
+        if (onEye) {
+            source(cr, st.paper, 0.16);
+            roundedRect(cr, right - LIVE.eye, y + (h - 20) / 2, LIVE.eye, 20, 10);
+            cr.fill();
+        }
+        source(cr, onEye ? st.paper : st.muted);
+        drawIcon(cr, b.trailingIcon, right - LIVE.eye / 2, y + h / 2, 10);
     }
 }
 
@@ -1171,15 +1313,21 @@ export class Sidebar {
 
     /** While a card shows a countdown or a spinner, it's repainted four times a second. */
     _tickCard() {
-        const live = (this._cardData?.blocks ?? []).some(b => b.countdown || b.icon === 'spinner');
-        if (live && !this._cardTicker) {
-            this._cardTicker = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
+        const blocks = this._cardData?.blocks ?? [];
+        // A live dot that moves at 20 frames a second (as the Mac's); a countdown at 4.
+        const moving = !reduceMotion() && blocks.some(b => ['working', 'shell', 'waiting'].includes(b.live));
+        const every = moving ? 50 : blocks.some(b => b.countdown || b.icon === 'spinner') ? 250 : 0;
+        if (every === this._cardTickEvery)
+            return;
+        if (this._cardTicker)
+            GLib.source_remove(this._cardTicker);
+        this._cardTicker = 0;
+        this._cardTickEvery = every;
+        if (every) {
+            this._cardTicker = GLib.timeout_add(GLib.PRIORITY_DEFAULT, every, () => {
                 this._card?.queue_repaint();
                 return GLib.SOURCE_CONTINUE;
             });
-        } else if (!live && this._cardTicker) {
-            GLib.source_remove(this._cardTicker);
-            this._cardTicker = 0;
         }
     }
 
@@ -1245,7 +1393,7 @@ export class Sidebar {
         cr.stroke();
         cr.translate(...this._cardOrigin);
         for (const box of this._cardBoxes ?? [])
-            paintBlock(cr, box, card.style, !!box.block.action && this._cardHover === box);
+            paintBlock(cr, box, card.style, !!box.block.action && this._cardHover === box, this._cardHoverTarget);
     }
 
     _onCard(x, y) {
@@ -1260,16 +1408,28 @@ export class Sidebar {
         return (this._cardBoxes ?? []).find(b => b.block.action && lx >= b.x - pad[0] && lx < b.x + b.w + pad[0] && ly >= b.y && ly < b.y + b.h) ?? null;
     }
 
+    /** What a click there does: the line's own action, or its second one (an eye) at its end. */
     _cardTarget(x, y) {
-        return this._cardBox(x, y)?.block.action ?? null;
+        const box = this._cardBox(x, y);
+        if (!box)
+            return null;
+        if (box.block.secondAction && box.second) {
+            const [ax] = this._card.get_transformed_position();
+            const lx = x - ax - this._cardOrigin[0] - box.x;
+            if (lx >= box.second[0] && lx < box.second[1])
+                return box.block.secondAction;
+        }
+        return box.block.action;
     }
 
     _cardPointer(x, y) {
         this._inside = true;
         this._send({move: [x, y]});
         const box = this._cardBox(x, y);
-        if (box !== this._cardHover) {
+        const target = this._cardTarget(x, y);
+        if (box !== this._cardHover || target !== this._cardHoverTarget) {
             this._cardHover = box;
+            this._cardHoverTarget = target;
             this._card.queue_repaint();
         }
         this._setCursor(box ? 'pointer' : 'default');

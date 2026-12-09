@@ -253,6 +253,13 @@ public struct CardBlock: Codable, Equatable, Sendable {
     /// A wait running down on a button (seconds since 1970: start, end): the shell shows
     /// the seconds left, live, and empties a light bar with them ("…" past the end).
     public var countdown: [Double]?
+    /// A second click target at the end of the line (an item's eye: hide or show it).
+    public var secondAction: String?
+    /// A session's line in a list: its agent's mark with a live dot under it for this
+    /// state ("working", "waiting"…), in `color` (the Mac's LiveDot).
+    public var live: String?
+    /// The one marks go to: a check at the end.
+    public var chosen: Bool?
 
     public init(_ kind: Kind) { self.kind = kind }
 }
@@ -274,6 +281,8 @@ public struct CardStyle: Codable, Equatable, Sendable {
     public var keySize: Double = 8.5
     public var keyFill: RGBA = SidebarLook.paper.opacity(0.12)
     public var keyText: RGBA = SidebarLook.paper.opacity(0.9)
+    /// The card's own dark (words on a filled pill).
+    public var ink: RGBA = SidebarLook.ink
     public var keyRim: RGBA = SidebarLook.paper.opacity(0.18)
     public var keyRadius: Double = 3.5
     /// The header's badge (an agent's disc) and, small, the mark alone.

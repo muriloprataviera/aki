@@ -243,7 +243,7 @@ public enum SidebarCards {
                 $0.action = "mark|" + t.id
             },
             block(.action) {
-                $0.icon = destination ? "check" : "scope"
+                $0.icon = destination ? "checkmark.circle.fill" : "scope"
                 $0.spans = [text(L10n.t(destination ? "Marks go here" : "Send marks here"), destination ? SidebarLook.paper : SidebarLook.secondary)]
                 $0.action = "term|" + t.id
             },
@@ -254,6 +254,13 @@ public enum SidebarCards {
                 $0.action = "history|" + t.id
             },
         ]
+        if t.pending > 0 {
+            list.append(block(.action) {
+                $0.icon = "arrow.left.arrow.right"
+                $0.spans = [text("\(L10n.t("Move marks to")) (\(t.pending))…")]
+                $0.action = "move|" + t.id
+            })
+        }
         list.append(block(.action) {
             $0.icon = "eye.slash"
             $0.spans = [text(L10n.t("Hide this session"))]
@@ -324,20 +331,25 @@ public enum SidebarCards {
         block(.item) {
             let destination = inputs.destination == t.id
             $0.agent = t.agent.rawValue
-            $0.color = t.state == .waiting ? SidebarLook.red : selection.number(of: t.id).map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: t.id)
+            $0.live = t.state.rawValue
+            $0.color = selection.number(of: t.id).map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: t.id)
             var lines: [[SceneSpan]] = [
                 [text(t.name, SidebarLook.paper, weight: destination ? 600 : 400)],
-                [text([t.agent.displayName, t.hostApp].compactMap { $0 }.joined(separator: " · "))],
+                [text([t.agent.displayName, t.hostApp.map { "\(L10n.t("in")) \($0)" }].compactMap { $0 }.joined(separator: " · "))],
             ]
+            // The state worth reading at a glance; idle says nothing.
             switch t.state {
             case .waiting: lines.append([text(SidebarComposer.stateWord(t.state), SidebarLook.red)])
             case .working, .shell: lines.append([text(SidebarComposer.stateWord(t.state))])
             case .listening, .idle: break
             }
             $0.lines = lines
-            $0.action = (hidden ? "unhide|" : "term|") + t.id
-            $0.trailingIcon = hidden ? "eye" : destination ? "check" : nil
+            // The line picks it as the destination, hidden or not; its eye hides or shows it.
+            $0.action = "term|" + t.id
+            $0.secondAction = "hide|" + t.id
+            $0.trailingIcon = hidden ? "eye" : "eye.slash"
             $0.trailingText = hidden ? [text(L10n.t("Show"), SidebarLook.paper, weight: 600)] : nil
+            $0.chosen = destination ? true : nil
         }
     }
 
@@ -536,6 +548,7 @@ public enum SidebarCards {
             $0.agent = group.agent.rawValue
             $0.glyph = SidebarLook.paper
             $0.small = true
+            $0.value = 22  // its mark's size (the Mac's 22 pt)
             $0.lines = [[text(group.agent.displayName, SidebarLook.paper, size: title, weight: 600)],
                         [text("\(count) \(L10n.t(count == 1 ? "terminal" : "terminals"))")]]
             $0.trailing = group.pending > 0 ? [text("\(group.pending) \(L10n.t("pending"))", SidebarLook.red, weight: 600)] : nil
@@ -560,14 +573,14 @@ public enum SidebarCards {
                 $0.color = s.pending > 0 ? SidebarLook.red : s.working || s.listening ? SidebarLook.red : SidebarLook.ringTrack
                 $0.hollow = s.pending == 0 && (s.working || s.listening) ? true : nil
                 $0.spans = [text(label, hidden ? SidebarLook.secondary : SidebarLook.paper, weight: selected ? 600 : 400)]
-                if hidden {
-                    $0.trailingIcon = "eye"
-                    $0.action = "eye|" + s.worktree
-                } else {
-                    $0.trailing = [text(status, s.pending > 0 ? SidebarLook.red : SidebarLook.secondary)]
-                    $0.trailingIcon = selected ? "check" : nil
-                    $0.action = "row|\(group.agent.rawValue)|\(s.worktree)"
-                }
+                $0.middle = true
+                // The line picks the folder; its eye (with the pointer on it, or when it's
+                // hidden) hides or shows it.
+                $0.action = "row|\(group.agent.rawValue)|\(s.worktree)"
+                $0.secondAction = "eye|" + s.worktree
+                $0.trailingIcon = hidden ? "eye" : "eye.slash"
+                if !hidden { $0.trailing = [text(status, s.pending > 0 ? SidebarLook.red : SidebarLook.secondary)] }
+                $0.chosen = selected ? true : nil
                 $0.gap = 3
             }
         }

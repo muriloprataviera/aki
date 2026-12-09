@@ -278,6 +278,20 @@ const ICONS = {
         cr.fill();
         cr.restore();
     },
+    // Two arrows, one each way (move marks to another session).
+    'arrow.left.arrow.right'(cr, k) {
+        cr.moveTo(-0.4 * k, -0.14 * k);
+        cr.lineTo(0.4 * k, -0.14 * k);
+        cr.moveTo(0.22 * k, -0.32 * k);
+        cr.lineTo(0.4 * k, -0.14 * k);
+        cr.lineTo(0.22 * k, 0.04 * k);
+        cr.moveTo(0.4 * k, 0.18 * k);
+        cr.lineTo(-0.4 * k, 0.18 * k);
+        cr.moveTo(-0.22 * k, 0);
+        cr.lineTo(-0.4 * k, 0.18 * k);
+        cr.lineTo(-0.22 * k, 0.36 * k);
+        stroke(cr, k, 0.1);
+    },
     send(cr, k) {
         cr.moveTo(-0.42 * k, -0.36 * k);
         cr.lineTo(0.44 * k, 0);

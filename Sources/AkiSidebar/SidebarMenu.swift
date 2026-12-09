@@ -44,17 +44,8 @@ extension SidebarSession {
             items.append(.item(L10n.t("Hide this session"), "hide|" + t.id))
             items.append(.item(L10n.t("Open the folder"), "folder|" + t.id))
             items.append(.item(L10n.t("Copy Path"), "copy|" + t.id))
-            let others = inputs.allTerminals.filter { $0.id != t.id }
-            if t.pending > 0, !others.isEmpty {
-                // Its queue, handed to another session (numbered as on the rings).
-                let selection = inputs.selection
-                var sub: [SidebarMenuItem] = []
-                for (i, other) in others.enumerated() {
-                    let number = selection.number(of: other.id)
-                    if number == nil, i > 0, selection.number(of: others[i - 1].id) != nil { sub.append(.separator) }
-                    let title = number.map { "\($0)  \(other.name)" } ?? "\(other.name) — \(URL(filePath: other.worktree).lastPathComponent)"
-                    sub.append(.item(title, "move|\(t.id)|\(other.id)"))
-                }
+            let sub = moveTargets(t)
+            if t.pending > 0, !sub.isEmpty {
                 items.append(.sub("\(L10n.t("Move marks to")) (\(t.pending))", sub))
             }
             if t.pending > 0 {
@@ -91,6 +82,20 @@ extension SidebarSession {
     }
 
     /// The bar's own items, the same on every menu.
+    /// Where a session's queue can go: every other session, numbered as on the rings.
+    func moveTargets(_ t: AgentTerminal) -> [SidebarMenuItem] {
+        let others = inputs.allTerminals.filter { $0.id != t.id }
+        let selection = inputs.selection
+        var sub: [SidebarMenuItem] = []
+        for (i, other) in others.enumerated() {
+            let number = selection.number(of: other.id)
+            if number == nil, i > 0, selection.number(of: others[i - 1].id) != nil { sub.append(.separator) }
+            let title = number.map { "\($0)  \(other.name)" } ?? "\(other.name) — \(URL(filePath: other.worktree).lastPathComponent)"
+            sub.append(.item(title, "move|\(t.id)|\(other.id)"))
+        }
+        return sub
+    }
+
     func general() -> [SidebarMenuItem] {
         let p = inputs.preferences
         var items: [SidebarMenuItem] = []

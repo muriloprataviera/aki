@@ -278,6 +278,15 @@ public final class SidebarSession {
         case "quit":
             return [SidebarAction("quit")]
         case "move":
+            // From its card ("Move marks to (2)…"): where to, in a menu at the pointer.
+            if !arg.contains("|") {
+                guard let t = inputs.terminals.first(where: { $0.id == arg }) else { return [] }
+                let targets = moveTargets(t)
+                guard !targets.isEmpty else { return [] }
+                menuOpen = true
+                return [SidebarAction("menu", menu: [.header("\(L10n.t("Move marks to")) (\(t.pending))")] + targets,
+                                      at: lastScreen.map { [Double($0.x), Double($0.y)] })]
+            }
             // Its marks to another session (the core moves them; the rings follow).
             return [SidebarAction("move", id: arg)]
         case "usagedetails":
