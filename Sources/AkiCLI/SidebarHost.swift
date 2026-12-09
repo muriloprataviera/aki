@@ -20,6 +20,8 @@ enum SidebarHost {
         case usage([UsageLimits])
         case preferences(SidebarPreferences)
         case delivery([String: DeliveryState], [String: DeliverWindow])
+        /// "Search again" running (the searching ring) or over.
+        case searching(Bool)
         /// Words for the shell to show (a send that didn't go).
         case notice(String)
         case tick
@@ -163,9 +165,7 @@ enum SidebarHost {
             var spendKey = ""
             var spendAt = Date.distantPast
             while true {
-                let claude = (UsageLimits.claude(from: ClaudeStatus.all()) ?? ClaudeAppUsage.read())?.current()
-                let codex = UsageLimits.codex()?.current()
-                let limits = [claude, codex].compactMap { $0 }
+                let limits = Self.readLimits()
                 feed.yield(.usage(limits))
                 // Tokens and their $ (the limits cards): the logs read since the last pass;
                 // once, the older ones by day (the streak, the busiest day).
@@ -230,6 +230,8 @@ enum SidebarHost {
                 }
             case .usage(let list):
                 session.update { $0.usage = list }
+            case .searching(let on):
+                session.update { $0.searching = on }
             case .notice(let words):
                 actions = [SidebarAction("notify", text: words)]
             case .delivery(let states, let waits):
@@ -253,7 +255,7 @@ enum SidebarHost {
                     session.update { $0.now = Date() }
                 }
             case .line(let line):
-                actions = handle(line, session: session, store: store, courier: courier, live: fixture == nil) {
+                actions = handle(line, session: session, store: store, courier: courier, feed: feed, live: fixture == nil) {
                     // Marks sent or resolved: the rings show it at once, not 3 s later.
                     Task.detached { feed.yield(.terminals(await sessions(store: store, deliverHeld: false))) }
                 }
@@ -278,6 +280,13 @@ enum SidebarHost {
         }
     }
 
+    /// Each AI's limits as last reported.
+    static func readLimits() -> [UsageLimits] {
+        let claude = (UsageLimits.claude(from: ClaudeStatus.all()) ?? ClaudeAppUsage.read())?.current()
+        let codex = UsageLimits.codex()?.current()
+        return [claude, codex].compactMap { $0 }
+    }
+
     static func spend(_ ledger: TokenLedger, limits: [UsageLimits]) -> [String: TokenSpend] {
         var result: [String: TokenSpend] = [:]
         for agent in ["claude", "codex"] {
@@ -298,7 +307,8 @@ enum SidebarHost {
         return terminals
     }
 
-    private static func handle(_ line: String, session: SidebarSession, store: AnnotationStore, courier: Courier, live: Bool,
+    private static func handle(_ line: String, session: SidebarSession, store: AnnotationStore, courier: Courier,
+                               feed: AsyncStream<Event>.Continuation, live: Bool,
                                changed: @escaping @Sendable () -> Void) -> [SidebarAction] {
         guard let data = line.data(using: .utf8),
             let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -355,7 +365,7 @@ enum SidebarHost {
         var forShell: [SidebarAction] = []
         for action in actions {
             // (A send is the courier's, which pretends in a test.)
-            switch live || action.action == "deliver" ? action.action : "" {
+            switch live || ["deliver", "search"].contains(action.action) ? action.action : "" {
             case "deliver":
                 // Typing into its tab takes a moment: the bar goes on meanwhile.
                 if let id = action.id { Task { await courier.now([id]) } }
@@ -377,6 +387,19 @@ enum SidebarHost {
                 }
             case "refresh":
                 changed()
+            case "search":
+                // Everything looked at now, the limits too; the searching ring long enough to see.
+                Task.detached {
+                    feed.yield(.searching(true))
+                    let started = Date()
+                    if live {
+                        feed.yield(.terminals(await sessions(store: store, deliverHeld: false)))
+                        feed.yield(.usage(readLimits()))
+                    }
+                    let shown = Date().timeIntervalSince(started)
+                    if shown < 1.2 { try? await Task.sleep(for: .seconds(1.2 - shown)) }
+                    feed.yield(.searching(false))
+                }
             case "move":
                 // Its marks to another session: they're that one's now, and go to it again.
                 let ids = (action.id ?? "").split(separator: "|").map(String.init)

@@ -297,6 +297,9 @@ public final class SidebarSession {
             return [SidebarAction("url", id: "https://claude.ai/settings/usage")]
         case "refresh":
             return [SidebarAction("refresh")]
+        case "search":
+            // "Search again": everything looked at now, the limits too.
+            return [SidebarAction("search")]
         default:
             break
         }

@@ -70,7 +70,7 @@ extension SidebarSession {
             items.append(.separator)
             items.append(.item(L10n.t("Hide this ring"), "hideusage|" + agent.rawValue))
             items.append(.separator)
-            items.append(.item(L10n.t("Search again"), "refresh"))
+            items.append(.item(L10n.t("Search again"), "search"))
             items.append(.item(L10n.t("What Aki found…"), "found"))
             items.append(.separator)
             items.append(.sub("Aki", general()))
