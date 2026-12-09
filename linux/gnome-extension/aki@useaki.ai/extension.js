@@ -42,6 +42,18 @@ const TEST_IFACE = `<node><interface name="ai.useaki.Aki.Test">
 </interface></node>`;
 
 export default class AkiExtension extends Extension {
+    _placeWindow(win) {
+        const id = win.get_gtk_application_id?.();
+        if (id !== 'ai.useaki.Aki.History' && id !== 'ai.useaki.Aki.Settings')
+            return;
+        if (id === 'ai.useaki.Aki.History')
+            win.make_above();
+        const area = win.get_work_area_for_monitor(Main.layoutManager.primaryIndex);
+        const frame = win.get_frame_rect();
+        win.move_frame(true, area.x + Math.round((area.width - frame.width) / 2),
+            area.y + Math.round((area.height - frame.height) / 2));
+    }
+
     /** Settings, its own window (settings.js), on one page when asked. A second call goes
      * to the window already open. */
     _openSettings(page) {
@@ -60,14 +72,16 @@ export default class AkiExtension extends Extension {
 
     /** History, its own window (history.js): one session's marks, the sessions tab, or all.
      * A second call goes to the window already open. */
-    _openHistory(id) {
+    _openHistory(id, toggle = false) {
         const aki = this._aki.path;
         if (!aki) {
             Main.notify('Aki', _('History'));
             return;
         }
         const args = ['gjs', '-m', GLib.build_filenamev([this.path, 'history.js']), '--aki', aki,
-            '--mark-keys', shortcutText(this._settings)];
+            '--mark-keys', shortcutText(this._settings), '--history-keys', shortcutText(this._settings, 'history')];
+        if (toggle)
+            args.push('--toggle');
         if (id === '@sessions')
             args.push('--sessions');
         else if (id)
@@ -81,6 +95,14 @@ export default class AkiExtension extends Extension {
 
     enable() {
         this._settings = this.getSettings();
+        // Aki's windows open centred, and History floats over the others (as on the Mac):
+        // GTK can't place its own windows on Wayland, the shell can.
+        this._windowCreated = global.display.connect('window-created', (d, win) => {
+            const shown = win.connect('shown', () => {
+                win.disconnect(shown);
+                this._placeWindow(win);
+            });
+        });
         this._aki = new Aki(this._settings);
         this._marking = new Marking(this._aki, this._settings);
         const marking = this._marking;
@@ -105,7 +127,7 @@ export default class AkiExtension extends Extension {
         Main.wm.addKeybinding('mark', this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this._open());
         Main.wm.addKeybinding('history', this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
-            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this._openHistory(null));
+            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this._openHistory(null, true));
         if (GLib.getenv('AKI_SHELL_TEST') === '1') {
             this._testHooks = new TestHooks(this._marking);
             this._test = Gio.DBusExportedObject.wrapJSObject(TEST_IFACE, this._testHooks);
@@ -115,6 +137,7 @@ export default class AkiExtension extends Extension {
     }
 
     disable() {
+        global.display.disconnect(this._windowCreated);
         Main.wm.removeKeybinding('mark');
         Main.wm.removeKeybinding('history');
         this._indicator?.destroy();

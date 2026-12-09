@@ -18,8 +18,8 @@ export function _(english) {
 }
 
 /** The marking shortcut as Aki writes it ("⇧ Super A"). */
-export function shortcutText(settings) {
-    const accel = settings.get_strv('mark')[0] ?? '';
+export function shortcutText(settings, key = 'mark') {
+    const accel = settings.get_strv(key)[0] ?? '';
     const parts = [];
     if (/<Shift>/.test(accel))
         parts.push('⇧');

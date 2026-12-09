@@ -324,6 +324,28 @@ const ICONS = {
         cr.lineTo(0.2 * k, -0.13 * k);
         stroke(cr, k, 0.12);
     },
+    // A plain tick (the Mac's checkmark, bold).
+    checkmark(cr, k) {
+        cr.moveTo(-0.36 * k, 0.02 * k);
+        cr.lineTo(-0.1 * k, 0.28 * k);
+        cr.lineTo(0.38 * k, -0.26 * k);
+        stroke(cr, k, 0.16);
+    },
+    // A bin: lid with its handle, then the can (the Mac's trash).
+    trash(cr, k) {
+        cr.moveTo(-0.4 * k, -0.28 * k);
+        cr.lineTo(0.4 * k, -0.28 * k);
+        cr.moveTo(-0.12 * k, -0.28 * k);
+        cr.lineTo(-0.12 * k, -0.42 * k);
+        cr.lineTo(0.12 * k, -0.42 * k);
+        cr.lineTo(0.12 * k, -0.28 * k);
+        stroke(cr, k, 0.1);
+        cr.moveTo(-0.3 * k, -0.2 * k);
+        cr.lineTo(-0.24 * k, 0.44 * k);
+        cr.lineTo(0.24 * k, 0.44 * k);
+        cr.lineTo(0.3 * k, -0.2 * k);
+        stroke(cr, k, 0.1);
+    },
     scope(cr, k) {
         circle(cr, 0, 0, 0.34 * k);
         stroke(cr, k, 0.1);

@@ -20,33 +20,41 @@ const APP_ID = 'ai.useaki.Aki.History';
 
 let TEXTS = {};
 let MARK_KEYS = '';
+let HISTORY_KEYS = '';
 const _ = s => TEXTS[s] ?? s;
 
 const CSS = `
 window.aki-history, window.aki-history headerbar { background: rgb(15, 15, 15); }
 window.aki-history headerbar { box-shadow: none; min-height: 40px; }
 .aki-title { font-weight: 700; font-size: 13px; }
-.aki-tabs { background: alpha(white, 0.07); border-radius: 99px; padding: 2px; }
-.aki-tabs button { border-radius: 99px; padding: 0 9px; min-height: 20px; font-size: 10.5px; font-weight: 500; color: alpha(white, 0.6); background: transparent; }
+.aki-tabs { background: alpha(white, 0.08); border-radius: 99px; padding: 2px; }
+.aki-tabs button { border-radius: 99px; padding: 0 9px; min-height: 21px; font-size: 11px; font-weight: 500; color: alpha(white, 0.65); background: transparent; transition: background 150ms ease-out, color 150ms ease-out; }
 .aki-tabs button:checked { background: white; color: black; font-weight: 700; }
-.aki-pill { border-radius: 99px; padding: 0 7px; min-height: 20px; font-size: 10.5px; font-weight: 500; color: alpha(white, 0.6); background: transparent; }
+.aki-pill { border-radius: 99px; padding: 0 7px; min-height: 20px; font-size: 10.5px; font-weight: 500; color: alpha(white, 0.6); background: transparent; transition: transform 200ms ease-out, filter 200ms ease-out; }
+.aki-pill:hover, .aki-act:hover, .aki-compact:hover, .aki-session:hover { transform: scale(1.07); filter: brightness(1.15); }
 .aki-pill.on { background: white; color: black; font-weight: 700; }
 .aki-search { min-height: 26px; font-size: 11.5px; border-radius: 8px; background: alpha(white, 0.07); }
-menubutton.aki-filter > button { min-height: 26px; padding: 0 9px; border-radius: 99px; font-size: 11px; font-weight: 500; color: alpha(white, 0.85); background: alpha(white, 0.07); }
-menubutton.aki-filter > button:hover { background: alpha(white, 0.13); }
-menubutton.aki-filter.on > button { background: white; color: black; font-weight: 600; }
+.aki-chip { border-radius: 99px; background: alpha(white, 0.07); }
+.aki-chip:hover { background: alpha(white, 0.13); }
+.aki-chip.on { background: white; padding-right: 4px; }
+menubutton.aki-filter > button { min-height: 26px; padding: 0 9px; border-radius: 99px; font-size: 11px; font-weight: 500; color: alpha(white, 0.85); background: transparent; }
+.aki-chip.on menubutton.aki-filter > button { color: black; font-weight: 600; padding-right: 4px; }
 menubutton.aki-act > button { min-width: 20px; min-height: 20px; padding: 0; border-radius: 99px; background: alpha(white, 0.14); color: white; }
-.aki-filter-clear { min-width: 16px; min-height: 16px; padding: 0; border-radius: 99px; background: alpha(black, 0.08); color: alpha(white, 0.7); }
+.aki-filter-clear { min-width: 16px; min-height: 16px; padding: 0; border-radius: 99px; background: alpha(black, 0.08); color: alpha(black, 0.6); }
 .aki-filter-clear:hover { background: alpha(black, 0.75); color: white; }
 .aki-day { font-size: 9px; font-weight: 700; letter-spacing: 0.6px; color: alpha(white, 0.4); padding: 4px 12px 2px 12px; background: rgb(15, 15, 15); }
-.aki-row { border-radius: 8px; padding: 6px 7px; margin: 2px 10px; border: 1px solid transparent; background: transparent; }
+.aki-row { border-radius: 8px; padding: 6px 7px; margin: 2px 24px 2px 12px; border: 1px solid transparent; background: transparent; transition: background 100ms ease-out, border-color 100ms ease-out; }
 .aki-row:hover { background: alpha(white, 0.11); border-color: alpha(white, 0.14); }
 .aki-row.ticked { background: alpha(white, 0.07); border-color: alpha(white, 0.1); }
 .aki-number { border-radius: 99px; min-width: 15px; min-height: 15px; font-weight: 800; font-size: 8.5px; color: black; }
 .aki-comment { font-size: 11.5px; font-weight: 500; color: alpha(white, 0.92); }
 .aki-identity { font-size: 9.5px; font-weight: 500; color: alpha(white, 0.85); }
 .aki-details { font-size: 9.5px; color: alpha(white, 0.5); }
-.aki-done .aki-comment { color: alpha(white, 0.45); text-decoration: line-through; }
+.aki-done .aki-comment { color: alpha(white, 0.45); text-decoration: line-through; text-decoration-color: alpha(white, 0.35); }
+checkbutton.aki-tick { padding: 0; margin: 0; min-height: 0; }
+checkbutton.aki-tick check { margin: 0; padding: 0; min-width: 12px; min-height: 12px; border-radius: 4px; border: 1.5px solid alpha(white, 0.7); background: transparent; box-shadow: none; -gtk-icon-size: 11px; }
+checkbutton.aki-tick:hover check { border-color: alpha(white, 0.9); }
+checkbutton.aki-tick check:checked { background: rgb(255, 59, 31); border-color: rgb(255, 59, 31); color: white; }
 .aki-done .aki-identity { color: alpha(white, 0.65); }
 .aki-dot { min-width: 6px; min-height: 6px; border-radius: 99px; background: alpha(white, 0.7); margin-right: 3px; }
 .aki-dim { color: alpha(white, 0.55); font-size: 11px; }
@@ -54,18 +62,20 @@ menubutton.aki-act > button { min-width: 20px; min-height: 20px; padding: 0; bor
 .aki-footer-left { font-size: 9px; font-weight: 500; color: alpha(white, 0.4); }
 .aki-footer-right { font-size: 9.5px; font-weight: 500; color: alpha(white, 0.55); font-feature-settings: "tnum"; }
 .aki-pickbar { margin: 4px 12px 12px 12px; padding: 6px 10px; border-radius: 9px; background: alpha(white, 0.08); border: 1px solid alpha(white, 0.14); }
-.aki-pickbar > * { margin-right: 6px; }
+.aki-pickbar > * { margin-right: 8px; }
 .aki-pickbar > *:last-child { margin-right: 0; }
 .aki-pick-count { font-size: 11px; font-weight: 700; color: white; font-feature-settings: "tnum"; }
-.aki-compact { min-height: 22px; padding: 0 8px; border-radius: 99px; font-size: 11px; font-weight: 500; color: white; background: alpha(white, 0.08); }
-.aki-compact:hover { background: alpha(white, 0.14); }
+.aki-compact { min-height: 22px; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 600; color: white; background: alpha(white, 0.08); border: 1px solid alpha(white, 0.09); transition: transform 200ms ease-out, filter 200ms ease-out, border-color 150ms; }
+.aki-compact:hover { background: alpha(white, 0.14); border-color: alpha(white, 0.16); }
+.aki-compact:active { transform: scale(0.97); }
 menubutton.aki-pick-send > button { min-height: 22px; padding: 0 6px; font-size: 11px; font-weight: 600; color: white; background: transparent; }
 .aki-actions { background: rgb(43, 43, 43); border-radius: 8px; padding: 4px 6px 4px 10px; box-shadow: -2px 0 6px alpha(black, 0.35); }
-.aki-act { min-width: 20px; min-height: 20px; padding: 0; border-radius: 99px; background: alpha(white, 0.14); color: white; }
+.aki-act { min-width: 20px; min-height: 20px; padding: 0; border-radius: 99px; background: alpha(white, 0.14); color: white; transition: transform 200ms ease-out, filter 200ms ease-out; }
+.aki-actions, .aki-state { transition: opacity 100ms ease-out; }
 .aki-act:hover { background: alpha(white, 0.24); }
 .aki-badge { min-width: 20px; min-height: 20px; padding: 0; background: transparent; }
 .aki-session { border-radius: 8px; padding: 6px 8px; margin: 2px 12px; background: alpha(white, 0.04); }
-.aki-session:hover { background: alpha(white, 0.09); }
+.aki-session { transition: transform 200ms ease-out, filter 200ms ease-out; }
 .aki-session-title { font-size: 12px; font-weight: 600; color: white; }
 .aki-session-sub { font-size: 10px; color: alpha(white, 0.5); }
 .aki-session-glyph { color: alpha(white, 0.8); }
@@ -80,10 +90,11 @@ menubutton.aki-pick-send > button { min-height: 22px; padding: 0 6px; font-size:
 popover.aki-menu button { font-weight: 400; font-size: 13px; padding: 4px 10px; min-height: 24px; }
 popover.aki-menu button label { font-weight: 400; }
 .aki-empty { color: alpha(white, 0.45); font-size: 11px; padding: 40px; }
+.aki-header-left > * { margin-right: 6px; }
 `;
 
 function parseArgs(argv) {
-    const out = {aki: null, session: null, sessions: false, markKeys: ''};
+    const out = {aki: null, session: null, sessions: false, markKeys: '', historyKeys: '', toggle: false};
     for (let i = 0; i < argv.length; i++) {
         if (argv[i] === '--aki')
             out.aki = argv[++i];
@@ -91,8 +102,12 @@ function parseArgs(argv) {
             out.session = argv[++i];
         else if (argv[i] === '--mark-keys')
             out.markKeys = argv[++i];
+        else if (argv[i] === '--history-keys')
+            out.historyKeys = argv[++i];
         else if (argv[i] === '--sessions')
             out.sessions = true;
+        else if (argv[i] === '--toggle')
+            out.toggle = true;
     }
     return out;
 }
@@ -151,6 +166,8 @@ class HistoryWindow {
             }
             return false;
         });
+        // Before the search field (which keeps Esc for itself).
+        keys.propagation_phase = Gtk.PropagationPhase.CAPTURE;
         this.window.add_controller(keys);
 
         const root = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
@@ -167,10 +184,11 @@ class HistoryWindow {
 
     _header() {
         const bar = new Adw.HeaderBar({show_title: false});
-        const left = new Gtk.Box({spacing: 8});
-        left.append(icon('history', 13, ['aki-red']));
+        const left = new Gtk.Box({spacing: 0});
+        left.add_css_class('aki-header-left');
+        left.append(icon('history', 11, ['aki-red']));
         left.append(label(_('History'), ['aki-title']));
-        const tabs = new Gtk.Box({spacing: 0});
+        const tabs = new Gtk.Box({spacing: 2});
         tabs.add_css_class('aki-tabs');
         this.tabButtons = {};
         let group = null;
@@ -214,6 +232,11 @@ class HistoryWindow {
 
     /** Opened (again) for a session, the sessions tab, or everything. */
     open(args) {
+        // The shortcut again, the window in front: it closes (as ⇧⌘H on the Mac).
+        if (args.toggle && this.window.is_active) {
+            this.window.close();
+            return;
+        }
         if (args.sessions) {
             this._setTab('sessions');
         } else {
@@ -229,7 +252,7 @@ class HistoryWindow {
     _marksPage() {
         const page = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
         const tools = new Gtk.Box({spacing: 6, margin_start: 12, margin_end: 12, margin_top: 6, margin_bottom: 6});
-        this.search = new Gtk.SearchEntry({placeholder_text: _('Search marks'), width_chars: 6, max_width_chars: 24, hexpand: true});
+        this.search = new Gtk.SearchEntry({placeholder_text: _('Search marks'), width_request: 220, hexpand: false});
         this.search.add_css_class('aki-search');
         this.search.connect('search-changed', () => {
             this.query = this.search.text.trim().toLowerCase();
@@ -252,22 +275,23 @@ class HistoryWindow {
     _filterMenu(kind, symbol, allTitle, options) {
         const chosen = this.filters[kind];
         const current = options.find(o => o.key === chosen);
-        const box = new Gtk.Box({spacing: 0});
+        const box = new Gtk.Box({spacing: 0, valign: Gtk.Align.CENTER});
+        box.add_css_class('aki-chip');
         const menu = new Gtk.MenuButton({has_frame: false, always_show_arrow: false});
         menu.add_css_class('aki-filter');
         if (chosen)
-            menu.add_css_class('on');
-        const inner = new Gtk.Box({spacing: 4});
+            box.add_css_class('on');
+        const inner = new Gtk.Box({spacing: 5});
         // The chosen AI's own mark, else the filter's icon.
         if (kind === 'agent' && chosen)
             inner.append(agentGlyph(chosen, 11));
         else
-            inner.append(icon(symbol, 11));
+            inner.append(icon(symbol, 10));
         let title = current ? current.short ?? current.title : allTitle;
         if (title.length > 20)
             title = `${title.slice(0, 19)}…`;
         inner.append(new Gtk.Label({label: title}));
-        const chevron = new Gtk.Image({icon_name: 'pan-down-symbolic', pixel_size: 8, opacity: 0.6});
+        const chevron = new Gtk.Image({icon_name: 'pan-down-symbolic', pixel_size: 7, opacity: 0.6});
         inner.append(chevron);
         menu.set_child(inner);
         const pop = new Gtk.Popover();
@@ -298,7 +322,6 @@ class HistoryWindow {
             clear.remove_css_class('aki-act');
             clear.add_css_class('aki-filter-clear');
             clear.valign = Gtk.Align.CENTER;
-            box.spacing = 4;
             box.append(clear);
         }
         return box;
@@ -340,7 +363,8 @@ class HistoryWindow {
         const shown = this._shown();
         if (!shown.length) {
             const mark = MARK_KEYS;
-            this.list.append(label(_('Nothing here yet. Mark with {mark}.').replace('{mark}', mark), ['aki-empty'], {xalign: 0.5, wrap: true}));
+            this.list.append(label(_('Nothing here yet. Mark with {mark}.').replace('{mark}', mark), ['aki-empty'],
+                {xalign: 0.5, wrap: true, vexpand: true, valign: Gtk.Align.CENTER}));
         }
         let day = null;
         for (const m of shown) {
@@ -360,7 +384,7 @@ class HistoryWindow {
         const f = this.feed;
         this.bottom.set_css_classes(['aki-footer']);
         if (!this.ticked.size) {
-            this.bottom.append(label(f?.footer || MARK_KEYS, ['aki-footer-left'], {hexpand: true}));
+            this.bottom.append(label(f?.footer || HISTORY_KEYS, ['aki-footer-left'], {hexpand: true}));
             this.bottom.append(label(f?.sent ?? '', ['aki-footer-right']));
             return;
         }
@@ -390,7 +414,7 @@ class HistoryWindow {
     }
 
     /** "Send to…": the numbered sessions, a line, then the rest. */
-    _sendMenu(title, tooltip, ids, symbol = null) {
+    _sendMenu(title, tooltip, ids, symbol = null, own = null) {
         const menu = new Gtk.MenuButton({tooltip_text: tooltip, valign: Gtk.Align.CENTER});
         if (symbol) {
             menu.set_child(icon(symbol, 10));
@@ -409,6 +433,9 @@ class HistoryWindow {
         const items = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 2});
         let numbered = true;
         for (const t of this.feed?.targets ?? []) {
+            // (Not the session it's already in.)
+            if (own && t.id === own)
+                continue;
             if (numbered && !t.numbered) {
                 items.append(new Gtk.Separator());
                 numbered = false;
@@ -428,18 +455,31 @@ class HistoryWindow {
     }
 
     _row(m, shown) {
-        const row = new Gtk.Box({spacing: 10});
+        const row = new Gtk.Box({spacing: 8});
         row.add_css_class('aki-row');
         if (m.done)
             row.add_css_class('aki-done');
         if (this.ticked.has(m.id))
             row.add_css_class('ticked');
         const tick = new Gtk.CheckButton({active: this.ticked.has(m.id), tooltip_text: _('Select'), valign: Gtk.Align.CENTER});
+        tick.add_css_class('aki-tick');
+        // Shift on the box too: the whole range from the last one.
+        let shifted = false;
+        const press = new Gtk.GestureClick({propagation_phase: Gtk.PropagationPhase.CAPTURE});
+        press.connect('pressed', g => (shifted = (g.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK) !== 0));
+        tick.add_controller(press);
         tick.connect('toggled', () => {
-            if (tick.active)
+            if (shifted && this._lastTick) {
+                const ids = shown.map(s => s.id);
+                const [a, b] = [ids.indexOf(this._lastTick), ids.indexOf(m.id)].sort((p, q) => p - q);
+                if (a >= 0)
+                    ids.slice(a, b + 1).forEach(id => (tick.active ? this.ticked.add(id) : this.ticked.delete(id)));
+            } else if (tick.active) {
                 this.ticked.add(m.id);
-            else
+            } else {
                 this.ticked.delete(m.id);
+            }
+            shifted = false;
             this._lastTick = m.id;
             this._render();
         });
@@ -462,11 +502,14 @@ class HistoryWindow {
         text.append(label(m.comment, ['aki-comment'], {wrap: true, wrap_mode: Pango.WrapMode.WORD_CHAR, lines: 2,
             ellipsize: Pango.EllipsizeMode.END, max_width_chars: 1, hexpand: true}));
         const who = new Gtk.Box({spacing: 6});
+        const identity = new Gtk.Box({spacing: 4});
         if (m.agent)
-            who.append(agentGlyph(m.agent, 12, m.agentName));
+            identity.append(agentGlyph(m.agent, 12, m.agentName));
         const app = appIcon(m.appIcon, 12);
         if (app)
-            who.append(app);
+            identity.append(app);
+        if (identity.get_first_child())
+            who.append(identity);
         who.append(label(m.sessionName, ['aki-identity'], {ellipsize: Pango.EllipsizeMode.END}));
         if (m.folder)
             who.append(label(`· ${m.folder}`, ['aki-identity'], {opacity: 0.6, ellipsize: Pango.EllipsizeMode.END}));
@@ -493,13 +536,13 @@ class HistoryWindow {
             opacity: 0, can_target: false});
         actions.add_css_class('aki-actions');
         actions.append(this._sendMenu('', _(m.done || m.delivered ? 'Send to another terminal' : 'Move to another terminal'), [m.id],
-            'arrow.left.arrow.right'));
+            'arrow.left.arrow.right', m.terminal ?? m.session));
         if (!m.done && m.terminal && m.canSend)
             actions.append(m.sendState ? this._sendBadge(m)
                 : iconButton('send', _('Send to the terminal now'), () => this._do(['resend', m.terminal], false)));
         if (!m.done)
-            actions.append(iconButton('check', _('Mark as done'), () => this._do(['done', m.id], false)));
-        actions.append(iconButton('user-trash-symbolic', _('Delete'), () => this._do(['delete', m.id], false)));
+            actions.append(iconButton('checkmark', _('Mark as done'), () => this._do(['done', m.id], false)));
+        actions.append(iconButton('trash', _('Delete'), () => this._do(['delete', m.id], false)));
         const frame = new Gtk.Overlay();
         frame.add_css_class('aki-row');
         for (const c of row.get_css_classes())
@@ -602,7 +645,7 @@ class HistoryWindow {
     _sessionsPage() {
         const page = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL});
         const tools = new Gtk.Box({spacing: 6, margin_start: 12, margin_end: 12, margin_top: 6, margin_bottom: 6});
-        this.sessionSearch = new Gtk.SearchEntry({placeholder_text: _('Search sessions'), hexpand: true});
+        this.sessionSearch = new Gtk.SearchEntry({placeholder_text: _('Search sessions'), width_request: 260, hexpand: false, halign: Gtk.Align.START});
         this.sessionSearch.add_css_class('aki-search');
         this.sessionSearch.connect('search-changed', () => {
             this.sessionQuery = this.sessionSearch.text.trim().toLowerCase();
@@ -649,7 +692,7 @@ class HistoryWindow {
         }
         const entries = this.sessionsFeed.entries.filter(e => !this.sessionQuery || e.search.includes(this.sessionQuery));
         if (!entries.length) {
-            this.sessionList.append(label(_('No conversations in the last 7 days.'), ['aki-empty'], {xalign: 0.5}));
+            this.sessionList.append(label(_('No conversations in the last 7 days.'), ['aki-empty'], {xalign: 0.5, vexpand: true, valign: Gtk.Align.CENTER}));
             return;
         }
         let day = null;
@@ -750,6 +793,8 @@ app.connect('command-line', (a, cmdline) => {
     const start = async () => {
         if (args.markKeys)
             MARK_KEYS = args.markKeys;
+        if (args.historyKeys)
+            HISTORY_KEYS = args.historyKeys;
         if (!win) {
             Adw.StyleManager.get_default().color_scheme = Adw.ColorScheme.FORCE_DARK;
             const css = new Gtk.CssProvider();
