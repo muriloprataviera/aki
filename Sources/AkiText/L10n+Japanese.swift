@@ -287,6 +287,7 @@ extension L10n {
         "Total": "合計",
         "Reading your older logs…": "古いログを読み込み中…",
         "From the logs on this Mac.": "この Mac のログから。",
+        "From the logs on this computer.": "このコンピュータのログから。",
         "All time": "累計",
         "Asking OpenAI…": "OpenAI に問い合わせ中…",
         "Busiest day": "最多の日",

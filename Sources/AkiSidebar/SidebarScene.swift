@@ -199,6 +199,11 @@ public struct CardBlock: Codable, Equatable, Sendable {
         /// A share in a line: `spans` (the name, a fixed column), a thin bar `value` full,
         /// `trailing` (the percent, a fixed column), `detail` (a fixed column).
         case meter
+        /// Small bars (`values`, the last in Aki's red), each with its `labels` letter
+        /// under it when given; `value` is their height.
+        case chart
+        /// Figures three to a row: `figures` (big value, what it is under it).
+        case figures
     }
 
     public var kind: Kind
@@ -206,6 +211,11 @@ public struct CardBlock: Codable, Equatable, Sendable {
     public var lines: [[SceneSpan]]?
     public var trailing: [SceneSpan]?
     public var detail: [SceneSpan]?
+    public var values: [Double]?
+    public var labels: [String]?
+    public var figures: [[String]]?
+    /// Blocks of one group go together when the card runs out of room.
+    public var group: String?
     public var color: RGBA?
     public var agent: String?
     public var fill: RGBA?
@@ -259,6 +269,11 @@ public struct CardStyle: Codable, Equatable, Sendable {
     /// A limit's bar: height and track.
     public var barHeight: Double = 4
     public var barTrack: RGBA = SidebarLook.paper.opacity(0.1)
+    /// Quiet text and bars, Aki's red (a chart's last bar), the paper of small buttons.
+    public var muted: RGBA = SidebarLook.secondary
+    public var accent: RGBA = SidebarLook.red
+    public var paper: RGBA = SidebarLook.paper
+    public var figureSize: Double = 11
     /// A list item's dot, and the gap after it; between two items.
     public var dot: Double = 5
     public var dotGap: Double = 6

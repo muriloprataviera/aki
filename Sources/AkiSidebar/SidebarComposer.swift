@@ -20,6 +20,8 @@ public struct SidebarInputs: Sendable {
     public var headlessBusy: Set<AgentSession.Agent> = []
     /// Claude Code's own numbers by session (its context, the account's limits).
     public var claudeStatus: [String: ClaudeStatus] = [:]
+    /// Tokens and their $ by AI (the limits cards' lower part).
+    public var spend: [String: TokenSpend] = [:]
     /// What each session has been sent so far (all its marks, done or not).
     public var sent: [String: SentTotal] = [:]
     /// Every open session by folder (the "by agent" rings group them).

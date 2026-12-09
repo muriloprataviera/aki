@@ -143,6 +143,14 @@ const ICONS = {
         ICONS['resize.nwse'](cr, k);
         cr.restore();
     },
+    'arrow.up.right'(cr, k) {
+        cr.moveTo(-0.28 * k, 0.28 * k);
+        cr.lineTo(0.28 * k, -0.28 * k);
+        cr.moveTo(-0.12 * k, -0.28 * k);
+        cr.lineTo(0.28 * k, -0.28 * k);
+        cr.lineTo(0.28 * k, 0.12 * k);
+        stroke(cr, k, 0.14);
+    },
     'chevron.right'(cr, k) {
         cr.moveTo(-0.14 * k, -0.34 * k);
         cr.lineTo(0.18 * k, 0);

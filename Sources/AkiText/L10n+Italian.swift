@@ -287,6 +287,7 @@ extension L10n {
         "Total": "Totale",
         "Reading your older logs…": "Leggo i log più vecchi…",
         "From the logs on this Mac.": "Dai log di questo Mac.",
+        "From the logs on this computer.": "Dai log di questo computer.",
         "All time": "Da sempre",
         "Asking OpenAI…": "Chiedo a OpenAI…",
         "Busiest day": "Giorno record",

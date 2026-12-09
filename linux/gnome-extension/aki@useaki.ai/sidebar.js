@@ -82,6 +82,8 @@ function hex(c) {
 /** Spans as Pango markup: each its size (pixels), weight, colour, tracking. */
 function markup(spans, alpha = 1) {
     return (spans ?? []).map(s => {
+        // (A span always comes with its colour; a measure-only one may not.)
+        s = {size: 11, weight: 400, color: {r: 255, g: 255, b: 255, a: 1}, ...s};
         const family = s.mono ? 'monospace ' : `${FAMILY} `;
         const tracking = s.tracking ? ` letter_spacing="${Math.round(s.tracking * Pango.SCALE)}"` : '';
         const a = Math.round(Math.max(0, Math.min(1, s.color.a * alpha)) * 100);
@@ -271,7 +273,9 @@ function layCard(cr, card) {
         const drop = kept.findLastIndex((m, i) => i > 0 && !m.b.keep);
         if (drop < 0)
             break;
-        kept = kept.filter((_m, i) => i !== drop);
+        // A group (the week's models and projects, all time) goes whole.
+        const group = kept[drop].b.group;
+        kept = kept.filter((m, i) => i !== drop && !(group && m.b.group === group));
     }
     let y = card.padding;
     const boxes = [];
@@ -321,8 +325,16 @@ function blockHeight(cr, b, w, st) {
     case 'title':
         return layoutSize(textLayout(cr, b.spans, {width: w}))[1] + 4;
     case 'row':
+        return Math.max(layoutSize(textLayout(cr, b.spans, {width: w}))[1], b.trailingText ? 20 : 0);
     case 'meter':
         return layoutSize(textLayout(cr, b.spans, {width: w}))[1];
+    case 'chart':
+        return (b.value ?? 26) + (b.labels ? 12 : 0);
+    case 'figures': {
+        const rows = Math.ceil((b.figures ?? []).length / 3);
+        const lh = layoutSize(textLayout(cr, [{text: 'X', size: st.figureSize, weight: 600, color: st.paper}]))[1];
+        return rows * 2 * lh + (rows - 1) * 6;
+    }
     default:  // paragraph
         return layoutSize(textLayout(cr, b.spans, {width: w, maxLines: b.maxLines ?? 1}))[1];
     }
@@ -382,12 +394,61 @@ function paintBlock(cr, box, st, hovered) {
             tx += st.stateDot + st.actionGap;
         }
         let trailingW = 0;
-        if (b.trailing) {
+        if (b.trailingText) {
+            // A small button at the right ("Reset in Claude ↗").
+            const l = textLayout(cr, b.trailingText);
+            const [tw, tlh] = layoutSize(l);
+            const iconW = b.trailingIcon ? 11 : 0;
+            const pw = tw + 16 + iconW, ph = 20;
+            source(cr, st.paper, hovered ? 0.24 : 0.14);
+            roundedRect(cr, x + w - pw, y + (h - ph) / 2, pw, ph, ph / 2);
+            cr.fill();
+            drawLayout(cr, l, x + w - pw + 8, y + (h - tlh) / 2);
+            if (b.trailingIcon) {
+                source(cr, st.paper);
+                drawIcon(cr, b.trailingIcon, x + w - 8 - 4, y + h / 2, 8);
+            }
+            trailingW = pw;
+        } else if (b.trailing) {
             const l = textLayout(cr, b.trailing);
             [trailingW] = layoutSize(l);
             drawLayout(cr, l, x + w - trailingW, y);
         }
         rowText(b.spans, tx, y, w - (tx - x) - trailingW - 6);
+        break;
+    }
+    case 'chart': {
+        // Small bars, the last in Aki's red; a letter under each when given.
+        const values = b.values ?? [];
+        const most = Math.max(1, ...values);
+        const barsH = b.value ?? 26;
+        const gap = b.labels ? 4 : 2;
+        const bw = (w - gap * (values.length - 1)) / Math.max(1, values.length);
+        values.forEach((v, i) => {
+            const bh = Math.max(2, barsH * v / most);
+            const last = i === values.length - 1;
+            source(cr, last ? st.accent : st.muted, last ? 1 : 0.7);
+            roundedRect(cr, x + i * (bw + gap), y + barsH - bh, bw, bh, b.labels ? 2 : 1.5);
+            cr.fill();
+            if (b.labels) {
+                const l = textLayout(cr, [{text: b.labels[i] ?? '', size: 7.5, weight: 600, color: st.muted}]);
+                const [lw] = layoutSize(l);
+                drawLayout(cr, l, x + i * (bw + gap) + (bw - lw) / 2, y + barsH + 2);
+            }
+        });
+        break;
+    }
+    case 'figures': {
+        // Three to a row: the figure big, what it is under it.
+        const colW = (w - 12) / 3;
+        (b.figures ?? []).forEach(([value, label], i) => {
+            const cx = x + (i % 3) * (colW + 6);
+            const vl = textLayout(cr, [{text: value, size: st.figureSize, weight: 600, color: st.paper, mono: true}], {width: colW});
+            const [, vh] = layoutSize(vl);
+            const cy = y + Math.floor(i / 3) * (2 * vh + 6);
+            drawLayout(cr, vl, cx, cy);
+            drawLayout(cr, textLayout(cr, [{text: label, size: st.figureSize, color: st.muted}], {width: colW}), cx, cy + vh);
+        });
         break;
     }
     case 'meter': {
@@ -442,7 +503,9 @@ function paintBlock(cr, box, st, hovered) {
             drawIcon(cr, b.trailingIcon, x + w - 5, y + py + th / 2, 8);
             keysW += 12;
         }
-        rowText(spans, x + st.actionIconBox + st.actionGap, y + py, w - st.actionIconBox - st.actionGap - keysW - 4);
+        // (No icon: the words start at the edge, as the Mac's links do.)
+        const lead = b.icon ? st.actionIconBox + st.actionGap : 0;
+        rowText(spans, x + lead, y + py, w - lead - keysW - 4);
         break;
     }
     case 'item': {
@@ -1063,7 +1126,10 @@ export class Sidebar {
             this.onHistory?.(action.id ?? null);
             break;
         case 'settings':
-            this.onSettings?.();
+            this.onSettings?.(action.id ?? null);
+            break;
+        case 'url':
+            Gio.AppInfo.launch_default_for_uri(action.id, null);
             break;
         case 'open':
             Main.notify('Aki', _('Its terminal isn’t open in Orca.'));

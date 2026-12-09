@@ -24,7 +24,7 @@ public enum SidebarCards {
         case .terminal(let t): blocks = terminal(t, inputs: inputs, actionsFirst: layout.tailDirection == .down)
         case .more(let sessions): blocks = more(sessions, inputs: inputs, selection: selection, hidden: false)
         case .hidden(let sessions): blocks = more(sessions, inputs: inputs, selection: selection, hidden: true)
-        case .usage(let limits): blocks = usage(limits, now: inputs.now)
+        case .usage(let limits): blocks = usage(limits, inputs: inputs)
         case .searching:
             blocks = [block(.paragraph) {
                 $0.spans = [text(L10n.t("Looking for your open sessions (terminals, the Claude and Codex apps)…"), SidebarLook.paper)]
@@ -307,7 +307,8 @@ public enum SidebarCards {
 
     // MARK: An AI's limits
 
-    static func usage(_ limits: UsageLimits, now: Date) -> [CardBlock] {
+    static func usage(_ limits: UsageLimits, inputs: SidebarInputs) -> [CardBlock] {
+        let now = inputs.now
         var blocks: [CardBlock] = [block(.header) {
             $0.agent = limits.agent.rawValue
             $0.glyph = SidebarLook.paper
@@ -368,6 +369,127 @@ public enum SidebarCards {
                 $0.maxLines = 1
             })
         }
-        return blocks
+        // Claude's resets live on claude.ai.
+        if limits.agent == .claude {
+            blocks.append(block(.row) {
+                $0.spans = [text(L10n.t("Limit resets"), SidebarLook.paper, weight: 600)]
+                $0.trailingText = [text(L10n.t("Reset in Claude"), SidebarLook.paper, weight: 600)]
+                $0.trailingIcon = "arrow.up.right"
+                $0.action = "reset|claude"
+            })
+        }
+        let spend = inputs.spend[limits.agent.rawValue]
+        if let spend {
+            blocks.append(block(.hairline))
+            blocks.append(block(.row) {
+                $0.spans = [text(L10n.t("Today"))]
+                $0.trailing = [text("\(TokenSpend.short(spend.today.tokens)) \(L10n.t("tokens")) · \(TokenSpend.money(spend.today.cost))")]
+            })
+            blocks.append(block(.row) {
+                $0.spans = [text(L10n.t("This week"))]
+                $0.trailing = [text("\(TokenSpend.short(spend.week.tokens)) \(L10n.t("tokens")) · \(TokenSpend.money(spend.week.cost))")]
+                $0.gap = 4
+            })
+            let initial = DateFormatter()
+            initial.locale = L10n.locale
+            initial.setLocalizedDateFormatFromTemplate("EEEEE")
+            blocks.append(block(.chart) {
+                $0.values = spend.days.map { Double($0.total.tokens) }
+                $0.labels = spend.days.map { initial.string(from: $0.start) }
+                $0.value = 26
+            })
+        }
+        // As much as the room holds (what's above always): the week's models and projects,
+        // then all time. The link to the rest always shows.
+        var week: [CardBlock] = []
+        if let spend {
+            func share(_ label: String, _ share: Double, _ cost: Double) -> CardBlock {
+                block(.row) {
+                    $0.spans = [text(label, SidebarLook.paper)]
+                    $0.trailing = [text("\(Int((share * 100).rounded()))%   \(TokenSpend.money(cost))")]
+                    $0.gap = 5
+                }
+            }
+            if !spend.models.isEmpty {
+                week.append(block(.hairline))
+                week.append(block(.title) { $0.spans = [text(L10n.t("Models this week"), SidebarLook.paper, weight: 600)] })
+                for m in spend.models.prefix(4) { week.append(share(TokenSpend.modelName(m.name), m.share, m.total.cost)) }
+                if !spend.efforts.isEmpty {
+                    week.append(block(.row) {
+                        $0.spans = [text(L10n.t("Effort"))]
+                        $0.trailing = [text(spend.efforts.prefix(3).map { "\($0.name) \(Int(($0.share * 100).rounded()))%" }.joined(separator: " · "))]
+                        $0.gap = 5
+                    })
+                }
+            }
+            // Worktrees of one project summed under its name, as the bar groups them.
+            var sums: [String: (share: Double, cost: Double)] = [:]
+            for project in spend.projects {
+                let label = project.path.isEmpty ? L10n.t("Other")
+                    : SidebarProjects.label(SidebarProjects.key(ofWorktree: project.path), given: inputs.preferences.projectNames, worktree: project.path)
+                sums[label, default: (0, 0)].share += project.share
+                sums[label, default: (0, 0)].cost += project.total.cost
+            }
+            let projects = sums.sorted { $0.value.share > $1.value.share }
+            if !projects.isEmpty {
+                week.append(block(.hairline))
+                week.append(block(.title) { $0.spans = [text(L10n.t("Used most this week"), SidebarLook.paper, weight: 600)] })
+                for p in projects.prefix(4) { week.append(share(p.key, p.value.share, p.value.cost)) }
+            }
+            week.append(block(.paragraph) {
+                $0.spans = [text(L10n.t("$ at API prices, an estimate: your plan is a flat fee."), SidebarLook.secondary.opacity(0.8))]
+                $0.maxLines = 3
+                $0.gap = 5
+            })
+        } else {
+            week.append(block(.hairline))
+            week.append(block(.paragraph) { $0.spans = [text(L10n.t("Counting tokens…"))] })
+        }
+        var allTime: [CardBlock] = []
+        if let spend {
+            var figures: [[String]] = []
+            if spend.streak > 0 { figures.append(["\(spend.streak) · \(spend.longestStreak)", L10n.t("In a row") + " · " + L10n.t("best")]) }
+            if let busiest = spend.busiest {
+                let day = DateFormatter()
+                day.locale = L10n.locale
+                day.setLocalizedDateFormatFromTemplate("ddMM")
+                figures.append([TokenSpend.short(busiest.total.tokens), L10n.t("Busiest day") + " · " + day.string(from: busiest.start)])
+            }
+            if !figures.isEmpty {
+                allTime.append(block(.hairline))
+                allTime.append(block(.title) { $0.spans = [text(L10n.t("All time"), SidebarLook.paper, weight: 600)] })
+                allTime.append(block(.figures) { $0.figures = figures; $0.gap = 5 })
+                if spend.weeks.count > 1 {
+                    allTime.append(block(.chart) {
+                        $0.values = spend.weeks.map { Double($0.total.tokens) }
+                        $0.value = 26
+                        $0.gap = 5
+                    })
+                    allTime.append(block(.paragraph) {
+                        $0.spans = [text(L10n.t("Tokens per week"), SidebarLook.secondary.opacity(0.8))]
+                        $0.gap = 2
+                    })
+                }
+                allTime.append(block(.paragraph) {
+                    $0.spans = [text(L10n.t("From the logs on this computer."), SidebarLook.secondary.opacity(0.8))]
+                    $0.gap = 5
+                })
+            }
+        }
+        // The limits part is always kept; the week's part and all time only whole.
+        for i in blocks.indices { blocks[i].keep = true }
+        blocks.append(block(.hairline) { $0.keep = true })
+        blocks.append(block(.action) {
+            $0.spans = [text(L10n.t("Models, projects and all time"), SidebarLook.secondary, weight: 600)]
+            $0.trailingIcon = "arrow.up.right"
+            $0.action = "usagedetails|" + limits.agent.rawValue
+            $0.keep = true
+        })
+        return Array(blocks.dropLast(2)) + groupTag(week, "week") + groupTag(allTime, "all") + Array(blocks.suffix(2))
+    }
+
+    /// Blocks that only show together (the card drops them all or none).
+    private static func groupTag(_ list: [CardBlock], _ group: String) -> [CardBlock] {
+        list.map { var b = $0; b.group = group; return b }
     }
 }

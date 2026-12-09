@@ -242,6 +242,12 @@ public final class SidebarSession {
             prefs.hiddenUsage.remove(arg)
         case "settings":
             return [SidebarAction("settings")]
+        case "usagedetails":
+            // The rest (models, projects, all time) lives in Settings → Usage.
+            return [SidebarAction("settings", id: "usage")]
+        case "reset":
+            // Claude's resets are on claude.ai.
+            return [SidebarAction("url", id: "https://claude.ai/settings/usage")]
         case "refresh":
             return [SidebarAction("refresh")]
         default:

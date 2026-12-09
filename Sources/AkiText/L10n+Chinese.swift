@@ -287,6 +287,7 @@ extension L10n {
         "Total": "总计",
         "Reading your older logs…": "正在读取较早的日志…",
         "From the logs on this Mac.": "来自这台 Mac 的日志。",
+        "From the logs on this computer.": "来自这台电脑的日志。",
         "All time": "累计",
         "Asking OpenAI…": "正在询问 OpenAI…",
         "Busiest day": "最高纪录日",

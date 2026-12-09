@@ -287,6 +287,7 @@ extension L10n {
         "Total": "합계",
         "Reading your older logs…": "이전 로그를 읽는 중…",
         "From the logs on this Mac.": "이 Mac의 로그 기준.",
+        "From the logs on this computer.": "이 컴퓨터의 로그 기준.",
         "All time": "누적",
         "Asking OpenAI…": "OpenAI에 묻는 중…",
         "Busiest day": "최고 기록일",

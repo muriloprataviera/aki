@@ -16,6 +16,7 @@ enum SidebarHost {
         case terminals([AgentTerminal])
         case sessions([AgentSession])
         case extras([String: ClaudeStatus], [String: SentTotal])
+        case spend([String: TokenSpend])
         case usage([UsageLimits])
         case preferences(SidebarPreferences)
         case tick
@@ -122,6 +123,13 @@ enum SidebarHost {
             feed.yield(.usage(fixture.limits(now: Date())))
             let (status, sent) = fixture.extras(now: Date())
             feed.yield(.extras(status, sent))
+            // Tokens from this computer's real logs (only read), to see the limits cards whole.
+            let limits = fixture.limits(now: Date())
+            Task.detached {
+                let ledger = TokenLedger(home: AkiHome(url: FileManager.default.temporaryDirectory.appending(path: "aki-fixture")))
+                ledger.update()
+                feed.yield(.spend(Self.spend(ledger, limits: limits)))
+            }
         } else {
         Task.detached {
             while true {
@@ -140,11 +148,21 @@ enum SidebarHost {
                 try? await Task.sleep(for: .seconds(3))
             }
         }
+        let ledger = TokenLedger()
         Task.detached {
             while true {
                 let claude = (UsageLimits.claude(from: ClaudeStatus.all()) ?? ClaudeAppUsage.read())?.current()
                 let codex = UsageLimits.codex()?.current()
-                feed.yield(.usage([claude, codex].compactMap { $0 }))
+                let limits = [claude, codex].compactMap { $0 }
+                feed.yield(.usage(limits))
+                // Tokens and their $ (the limits cards): the logs read since the last pass;
+                // once, the older ones by day (the streak, the busiest day).
+                ledger.update()
+                feed.yield(.spend(Self.spend(ledger, limits: limits)))
+                if ledger.needsBackfill {
+                    ledger.backfill()
+                    feed.yield(.spend(Self.spend(ledger, limits: limits)))
+                }
                 try? await Task.sleep(for: .seconds(60))
             }
         }
@@ -177,6 +195,8 @@ enum SidebarHost {
                 session.update { $0.terminals = list; $0.now = Date(); $0.loaded = true }
             case .sessions(let list):
                 session.update { $0.sessions = list }
+            case .spend(let spend):
+                session.update { $0.spend = spend }
             case .extras(let status, let sent):
                 session.update {
                     $0.claudeStatus = status
@@ -223,6 +243,16 @@ enum SidebarHost {
                 last = scene
             }
         }
+    }
+
+    static func spend(_ ledger: TokenLedger, limits: [UsageLimits]) -> [String: TokenSpend] {
+        var result: [String: TokenSpend] = [:]
+        for agent in ["claude", "codex"] {
+            let week = limits.first { $0.agent.rawValue == agent }?.week?.resets
+            result[agent] = TokenSpend.of(ledger.events(agent: agent), weekStart: week?.addingTimeInterval(-7 * 24 * 3600),
+                                          daily: ledger.daily(agent: agent))
+        }
+        return result
     }
 
     /// The sessions a mark can go to, their marks counted (held marks sent once their agent stops asking).
