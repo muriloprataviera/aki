@@ -160,6 +160,16 @@ enum SidebarHost {
                 try? await Task.sleep(for: .seconds(3))
             }
         }
+        // Housekeeping, once an hour (as the Mac's): old done marks go, pictures stay under the limit.
+        Task.detached {
+            while true {
+                let prefs = SidebarPreferences.load(from: UserDefaults(suiteName: domain))
+                _ = try? await store.forgetDone(olderThan: prefs.keepDays)
+                let pending = await store.list(.init(status: "pending")).annotations
+                _ = DiskUsage.trim(toMax: Int64(prefs.maxPicturesMB) * 1_000_000, pending: pending)
+                try? await Task.sleep(for: .seconds(3600))
+            }
+        }
         let ledger = TokenLedger()
         Task.detached {
             var spendKey = ""

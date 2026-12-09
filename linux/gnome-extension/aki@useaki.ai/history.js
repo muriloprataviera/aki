@@ -53,7 +53,16 @@ menubutton.aki-act > button { min-width: 20px; min-height: 20px; padding: 0; bor
 .aki-done .aki-identity { color: alpha(white, 0.65); }
 .aki-dot { min-width: 6px; min-height: 6px; border-radius: 99px; background: alpha(white, 0.7); margin-right: 3px; }
 .aki-dim { color: alpha(white, 0.55); font-size: 11px; }
-.aki-footer { color: alpha(white, 0.45); font-size: 10px; padding: 6px 14px 10px 14px; }
+.aki-footer { padding: 6px 14px 12px 14px; }
+.aki-footer-left { font-size: 9px; font-weight: 500; color: alpha(white, 0.4); }
+.aki-footer-right { font-size: 9.5px; font-weight: 500; color: alpha(white, 0.55); font-feature-settings: "tnum"; }
+.aki-pickbar { margin: 4px 12px 12px 12px; padding: 6px 10px; border-radius: 9px; background: alpha(white, 0.08); border: 1px solid alpha(white, 0.14); }
+.aki-pickbar > * { margin-right: 6px; }
+.aki-pickbar > *:last-child { margin-right: 0; }
+.aki-pick-count { font-size: 11px; font-weight: 700; color: white; font-feature-settings: "tnum"; }
+.aki-compact { min-height: 22px; padding: 0 8px; border-radius: 99px; font-size: 11px; font-weight: 500; color: white; background: alpha(white, 0.08); }
+.aki-compact:hover { background: alpha(white, 0.14); }
+menubutton.aki-pick-send > button { min-height: 22px; padding: 0 6px; font-size: 11px; font-weight: 600; color: white; background: transparent; }
 .aki-actions { background: rgb(43, 43, 43); border-radius: 8px; padding: 4px 6px 4px 10px; box-shadow: -2px 0 6px alpha(black, 0.35); }
 .aki-act { min-width: 20px; min-height: 20px; padding: 0; border-radius: 99px; background: alpha(white, 0.14); color: white; }
 .aki-act:hover { background: alpha(white, 0.24); }
@@ -71,6 +80,8 @@ menubutton.aki-act > button { min-width: 20px; min-height: 20px; padding: 0; bor
 .aki-red { color: rgb(255, 59, 31); }
 .aki-green { color: alpha(rgb(52, 199, 89), 0.85); }
 .aki-orange { color: rgb(255, 149, 0); }
+popover.aki-menu button { font-weight: 400; font-size: 13px; padding: 4px 10px; min-height: 24px; }
+popover.aki-menu button label { font-weight: 400; }
 .aki-empty { color: alpha(white, 0.45); font-size: 11px; padding: 40px; }
 `;
 
@@ -189,6 +200,20 @@ function thumbnail(path, done) {
         cr.paint();
     });
     return area;
+}
+
+/** A small dark pill (the Mac's compact settings button): an icon, a text, or both. */
+function compactButton(symbol, text, tooltip, onClick) {
+    const b = new Gtk.Button({has_frame: false, tooltip_text: tooltip, valign: Gtk.Align.CENTER});
+    const inner = new Gtk.Box({spacing: 5});
+    if (symbol)
+        inner.append(icon(symbol, 10));
+    if (text)
+        inner.append(new Gtk.Label({label: text}));
+    b.set_child(inner);
+    b.add_css_class('aki-compact');
+    b.connect('clicked', onClick);
+    return b;
 }
 
 function iconButton(name, tooltip, onClick) {
@@ -345,6 +370,7 @@ class HistoryWindow {
         inner.append(chevron);
         menu.set_child(inner);
         const pop = new Gtk.Popover();
+        pop.add_css_class('aki-menu');
         const items = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 2, margin_top: 4, margin_bottom: 4});
         const add = (text, key) => {
             const b = new Gtk.Button({label: text, has_frame: false});
@@ -431,36 +457,32 @@ class HistoryWindow {
         while ((child = this.bottom.get_first_child()))
             this.bottom.remove(child);
         const f = this.feed;
+        this.bottom.set_css_classes(['aki-footer']);
         if (!this.ticked.size) {
-            this.bottom.append(label(f?.footer ?? '', [], {hexpand: true}));
-            this.bottom.append(label(f?.sent ?? ''));
+            this.bottom.append(label(f?.footer || MARK_KEYS, ['aki-footer-left'], {hexpand: true}));
+            this.bottom.append(label(f?.sent ?? '', ['aki-footer-right']));
             return;
         }
-        // Something ticked: what can be done with all of them.
+        // Something ticked: what can be done with all of them, in place of the footer.
+        this.bottom.set_css_classes(['aki-pickbar']);
         const n = this.ticked.size;
-        this.bottom.append(label(`${n} ${_(n === 1 ? 'mark selected' : 'marks selected')}`, [], {hexpand: true}));
-        const all = shown.every(m => this.ticked.has(m.id));
-        const pick = new Gtk.Button({label: _(all ? 'Select none' : 'Select all shown')});
-        pick.connect('clicked', () => {
+        this.bottom.append(label(`${n} ${_(n === 1 ? 'mark selected' : 'marks selected')}`, ['aki-pick-count']));
+        const all = shown.length && shown.every(m => this.ticked.has(m.id));
+        this.bottom.append(compactButton(null, _(all ? 'Select none' : 'Select all shown'), null, () => {
             if (all)
-                this.ticked.clear();
+                shown.forEach(m => this.ticked.delete(m.id));
             else
                 shown.forEach(m => this.ticked.add(m.id));
             this._render();
-        });
-        this.bottom.append(pick);
-        this.bottom.append(this._sendMenu(_('Send to…'), _('Send the selected marks to one terminal'), [...this.ticked]));
+        }));
+        this.bottom.append(new Gtk.Box({hexpand: true}));
+        const send = this._sendMenu(_('Send to…'), _('Send the selected marks to one terminal'), [...this.ticked]);
+        this.bottom.append(send);
         const marks = f.marks.filter(m => this.ticked.has(m.id));
-        if (marks.some(m => !m.done)) {
-            const done = new Gtk.Button({label: _('Mark as done')});
-            done.connect('clicked', () => this._do(['done', ...this.ticked], true));
-            this.bottom.append(done);
-        }
-        const del = new Gtk.Button({label: _('Delete')});
-        del.add_css_class('destructive-action');
-        del.connect('clicked', () => this._do(['delete', ...this.ticked], true));
-        this.bottom.append(del);
-        this.bottom.append(iconButton('window-close-symbolic', _('Clear the selection'), () => {
+        if (marks.some(m => !m.done))
+            this.bottom.append(compactButton('check', _('Mark as done'), null, () => this._do(['done', ...this.ticked], true)));
+        this.bottom.append(compactButton('user-trash-symbolic', _('Delete'), null, () => this._do(['delete', ...this.ticked], true)));
+        this.bottom.append(compactButton('window-close-symbolic', null, _('Clear the selection'), () => {
             this.ticked.clear();
             this._render();
         }));
@@ -474,9 +496,15 @@ class HistoryWindow {
             menu.add_css_class('aki-act');
             menu.has_frame = false;
         } else {
-            menu.label = title;
+            const inner = new Gtk.Box({spacing: 5});
+            inner.append(icon('arrow.left.arrow.right', 11));
+            inner.append(new Gtk.Label({label: title}));
+            menu.set_child(inner);
+            menu.has_frame = false;
+            menu.add_css_class('aki-pick-send');
         }
         const pop = new Gtk.Popover();
+        pop.add_css_class('aki-menu');
         const items = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 2});
         let numbered = true;
         for (const t of this.feed?.targets ?? []) {
@@ -545,7 +573,6 @@ class HistoryWindow {
         text.append(label(m.details, ['aki-details'], {ellipsize: Pango.EllipsizeMode.END}));
         row.append(text);
         // At the right: its state; with the pointer on it, what can be done.
-        const end = new Gtk.Stack({valign: Gtk.Align.CENTER, halign: Gtk.Align.END, hhomogeneous: false, interpolate_size: false});
         let state;
         if (!m.done && m.canSend && m.sendState) {
             state = this._sendBadge(m);
@@ -557,8 +584,12 @@ class HistoryWindow {
             state.add_css_class('aki-dot');
         }
         state.halign = Gtk.Align.END;
-        end.add_named(state, 'state');
-        const actions = new Gtk.Box({spacing: 3});
+        state.valign = Gtk.Align.CENTER;
+        row.append(state);
+        // With the pointer on it, what can be done, over the row's end (as on the Mac): always
+        // there, only see-through when away, so a menu opened from it stays open.
+        const actions = new Gtk.Box({spacing: 3, halign: Gtk.Align.END, valign: Gtk.Align.CENTER, margin_end: 6,
+            opacity: 0, can_target: false});
         actions.add_css_class('aki-actions');
         actions.append(this._sendMenu('', _(m.done || m.delivered ? 'Send to another terminal' : 'Move to another terminal'), [m.id],
             'arrow.left.arrow.right'));
@@ -568,12 +599,34 @@ class HistoryWindow {
         if (!m.done)
             actions.append(iconButton('check', _('Mark as done'), () => this._do(['done', m.id], false)));
         actions.append(iconButton('user-trash-symbolic', _('Delete'), () => this._do(['delete', m.id], false)));
-        end.add_named(actions, 'actions');
-        row.append(end);
+        const frame = new Gtk.Overlay();
+        frame.add_css_class('aki-row');
+        for (const c of row.get_css_classes())
+            if (c !== 'aki-row')
+                frame.add_css_class(c);
+        row.set_css_classes([]);
+        frame.set_child(row);
+        frame.add_overlay(actions);
+        let menuOpen = false;
+        const show = on => {
+            actions.opacity = on ? 1 : 0;
+            actions.can_target = on;
+            state.opacity = on ? 0 : 1;
+        };
+        for (let child = actions.get_first_child(); child; child = child.get_next_sibling()) {
+            const pop = child.get_popover?.();
+            if (!pop)
+                continue;
+            pop.connect('show', () => (menuOpen = true));
+            pop.connect('closed', () => {
+                menuOpen = false;
+                show(motion.contains_pointer);
+            });
+        }
         const motion = new Gtk.EventControllerMotion();
-        motion.connect('enter', () => (end.visible_child_name = 'actions'));
-        motion.connect('leave', () => (end.visible_child_name = 'state'));
-        row.add_controller(motion);
+        motion.connect('enter', () => show(true));
+        motion.connect('leave', () => !menuOpen && show(false));
+        frame.add_controller(motion);
         // A click on the row ticks it while some are ticked, or with Shift / Ctrl
         // (Shift: the whole range from the last one, as in a file list).
         const click = new Gtk.GestureClick();
@@ -583,10 +636,12 @@ class HistoryWindow {
             if (!this.ticked.size && !shift && !ctrl)
                 return;
             if (shift && this._lastTick) {
+                // Every mark between the last one clicked and this one takes this one's new state.
+                const on = !this.ticked.has(m.id);
                 const ids = shown.map(s => s.id);
                 const [a, b] = [ids.indexOf(this._lastTick), ids.indexOf(m.id)].sort((p, q) => p - q);
                 if (a >= 0)
-                    ids.slice(a, b + 1).forEach(id => this.ticked.add(id));
+                    ids.slice(a, b + 1).forEach(id => (on ? this.ticked.add(id) : this.ticked.delete(id)));
             } else if (this.ticked.has(m.id)) {
                 this.ticked.delete(m.id);
             } else {
@@ -595,8 +650,8 @@ class HistoryWindow {
             this._lastTick = m.id;
             this._render();
         });
-        row.add_controller(click);
-        return row;
+        frame.add_controller(click);
+        return frame;
     }
 
     /** How sending it went (as on the bar's card); a click sends again. */

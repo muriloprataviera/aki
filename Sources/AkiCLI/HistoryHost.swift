@@ -15,20 +15,44 @@ enum HistoryHost {
         let store = AnnotationStore(directory: AkiHome.default.url)
         switch arguments.first {
         case "feed":
+            // Watching: the store looked at every 3 s (read again only when it changed), the
+            // sessions every 15 s, the disk every minute; a line only when something differs.
             let parent = getppid()
             var last = ""
+            var stamp: Date?
+            var terminals: [AgentTerminal] = []
+            var disk: DiskUsage?
+            var scanned = Date.distantPast
+            var measured = Date.distantPast
             repeat {
-                let line = await feed(store: store, domain: domain)
-                if line != last {
-                    print(line)
-                    fflush(stdout)
-                    last = line
+                let modified = (try? store.fileURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                let all = await store.list(.init()).annotations
+                let pending = all.filter { $0.status == "pending" }
+                var changed = modified != stamp || last.isEmpty
+                if Date().timeIntervalSince(scanned) >= 15 || changed {
+                    terminals = Self.terminals(pending: pending)
+                    scanned = Date()
+                    changed = true
+                }
+                if Date().timeIntervalSince(measured) >= 60 {
+                    disk = DiskUsage.measure(pending: pending)
+                    measured = Date()
+                    changed = true
+                }
+                stamp = modified
+                if changed {
+                    let line = Self.feed(all: all, terminals: terminals, disk: disk, domain: domain)
+                    if line != last {
+                        print(line)
+                        fflush(stdout)
+                        last = line
+                    }
                 }
                 guard arguments.contains("--watch") else { return }
                 try? await Task.sleep(for: .seconds(3))
             } while getppid() == parent
         case "sessions":
-            let terminals = AgentSessions.terminals()
+            let terminals = Self.terminals()
             // Codex in a terminal: its conversation is the log it has open.
             let codex = terminals.filter { $0.agent == .codex }
             let logs = CodexSessions.openLogs(of: codex.map(\.pid))
@@ -49,31 +73,45 @@ enum HistoryHost {
         }
     }
 
-    static func feed(store: AnnotationStore, domain: String) async -> String {
-        let all = await store.list(.init()).annotations
-        let pending = all.filter { $0.status == "pending" }
-        let terminals = AgentSessions.terminals(pending: pending)
+    /// The open sessions (a test's own under AKI_SIDEBAR_FIXTURE: none of this computer's).
+    static func terminals(pending: [Annotation] = []) -> [AgentTerminal] {
+        guard let path = ProcessInfo.processInfo.environment["AKI_SIDEBAR_FIXTURE"] else {
+            return AgentSessions.terminals(pending: pending)
+        }
+        return (try? Data(contentsOf: URL(filePath: path))).flatMap { try? JSONDecoder().decode(SidebarHost.Fixture.self, from: $0) }?
+            .terminals(now: Date()) ?? []
+    }
+
+    static var fixture: Bool { ProcessInfo.processInfo.environment["AKI_SIDEBAR_FIXTURE"] != nil }
+
+    static func feed(all: [Annotation], terminals: [AgentTerminal], disk: DiskUsage?, domain: String) -> String {
         let prefs = SidebarPreferences.load(from: UserDefaults(suiteName: domain))
         let selection = RingSelection(terminals: terminals, settings: prefs.ringSettings, selected: nil, now: Date())
-        let keep = UserDefaults(suiteName: domain)?.object(forKey: "keepDays") as? Int ?? 30
+        let keep = prefs.keepDays
         return encode(HistoryFeed.build(annotations: all, terminals: terminals, selection: selection,
-                                        keepDays: keep, disk: DiskUsage.measure(pending: pending)))
+                                        keepDays: keep, disk: disk))
     }
 
     static func act(_ arguments: [String], store: AnnotationStore) async {
         guard let verb = arguments.first else { return }
         let rest = Array(arguments.dropFirst())
-        let now = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(Date())
         switch verb {
         case "done":
-            for id in rest { _ = try? await store.update(id, with: ["status": .string("completed"), "resolved_at": .string(now)]) }
+            for id in rest { _ = try? await store.update(id, with: ["status": .string("completed")]) }
         case "delete":
             for id in rest { _ = try? await store.delete(id) }
+        case "resend" where fixture, "open" where fixture, "resume" where fixture:
+            // A test: nothing reaches this computer's terminals; only what would be done.
+            print("dry-run \(verb) \(rest.joined(separator: " "))")
         case "send":
             // To another session: each mark moves, or goes again as a copy when it already
             // went or is done; then the session gets them (after the usual wait).
-            guard let target = rest.first, let terminal = AgentSessions.terminals().first(where: { $0.id == target }) else { return }
+            guard let target = rest.first, let terminal = Self.terminals().first(where: { $0.id == target }) else { return }
             await MarkMoves.moveOrCopy(Array(rest.dropFirst()), to: terminal, store: store)
+            if fixture {
+                print("dry-run deliver \(target)")
+                return
+            }
             try? await Task.sleep(for: .seconds(3))
             _ = await MarkSave.deliver(to: [terminal.id], store: store, aki: selfCommand)
         case "resend":

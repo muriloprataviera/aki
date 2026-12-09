@@ -33,6 +33,9 @@ public struct SidebarPreferences: Equatable, Sendable {
     /// Marks go to their session by themselves, `waitIdleSeconds` after the last one.
     public var autoDeliver = true
     public var waitIdleSeconds = 3
+    /// Done marks are forgotten after this many days (0: kept); pictures stay under this size.
+    public var keepDays = 30
+    public var maxPicturesMB = 200
 
     public init() {}
 
@@ -95,6 +98,8 @@ public struct SidebarPreferences: Equatable, Sendable {
         public static let along = "sidebarAlong"
         public static let autoDeliver = "autoDeliver"
         public static let waitIdle = "waitIdleSeconds"
+        public static let keepDays = "keepDays"
+        public static let maxPicturesMB = "maxPicturesMB"
     }
 
     /// Aki's defaults domain, shared with the Mac app's and the `aki` command's.
@@ -132,6 +137,8 @@ public struct SidebarPreferences: Equatable, Sendable {
         p.alongFraction = defaults.object(forKey: Key.along) as? Double ?? 0.5
         p.autoDeliver = defaults.object(forKey: Key.autoDeliver) as? Bool ?? true
         p.waitIdleSeconds = max(0, defaults.object(forKey: Key.waitIdle) as? Int ?? 3)
+        p.keepDays = max(0, defaults.object(forKey: Key.keepDays) as? Int ?? 30)
+        p.maxPicturesMB = max(10, defaults.object(forKey: Key.maxPicturesMB) as? Int ?? 200)
         return p
     }
 
@@ -162,6 +169,8 @@ public struct SidebarPreferences: Equatable, Sendable {
         if alongFraction != old.alongFraction { defaults.set(alongFraction, forKey: Key.along) }
         if autoDeliver != old.autoDeliver { defaults.set(autoDeliver, forKey: Key.autoDeliver) }
         if waitIdleSeconds != old.waitIdleSeconds { defaults.set(waitIdleSeconds, forKey: Key.waitIdle) }
+        if keepDays != old.keepDays { defaults.set(keepDays, forKey: Key.keepDays) }
+        if maxPicturesMB != old.maxPicturesMB { defaults.set(maxPicturesMB, forKey: Key.maxPicturesMB) }
         defaults.synchronize()
     }
 }

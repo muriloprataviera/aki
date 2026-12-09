@@ -119,7 +119,7 @@ public struct HistoryFeed: Codable, Equatable, Sendable {
             feed.marks.append(Mark(
                 id: a.id, comment: comment, done: a.status == "completed", number: number,
                 hue: number.map { SidebarLook.hue(number: $0) } ?? SidebarLook.paper.opacity(0.6),
-                image: a.status == "completed" ? nil : AnnotationImage.file(for: a)?.path,
+                image: AnnotationImage.file(for: a)?.path,
                 agent: agent?.rawValue, agentName: agent?.displayName, session: sessionKey, sessionName: name,
                 folder: folder, worktree: worktree, app: app, appIcon: live?.orcaHandle != nil ? "orca" : nil, details: details, search: search, day: day, dayTitle: dayTitle(day, now: now),
                 size: size, delivered: a["delivered_at"]?.string != nil || a["read_at"]?.string != nil,
