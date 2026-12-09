@@ -115,7 +115,9 @@ enum SidebarHost {
         }
         let store = AnnotationStore(directory: AkiHome.default.url)
         let (events, feed) = AsyncStream<Event>.makeStream()
-        let courier = Courier(store: store, feed: feed, live: fixture == nil)
+        // The one bar sends for History too (its requests in ~/.aki/outbox).
+        let barLock = SendMailbox.hold()
+        let courier = Courier(store: store, feed: feed, live: fixture == nil, shares: barLock != nil)
 
         // The shell's lines, on a thread of their own (reading blocks).
         Thread.detachNewThread {
@@ -200,7 +202,15 @@ enum SidebarHost {
         Task.detached {
             while true {
                 try? await Task.sleep(for: .seconds(2))
-                feed.yield(.preferences(SidebarPreferences.load(from: UserDefaults(suiteName: domain))))
+                let prefs = SidebarPreferences.load(from: UserDefaults(suiteName: domain))
+                feed.yield(.preferences(prefs))
+                guard barLock != nil else { continue }
+                for request in SendMailbox.take() {
+                    if !request.now.isEmpty { Task { await courier.now(request.now, all: request.all) } }
+                    if !request.later.isEmpty {
+                        Task { await courier.later(request.later, auto: prefs.autoDeliver, wait: Double(prefs.waitIdleSeconds)) }
+                    }
+                }
             }
         }
         // The clock: each minute (sessions go to rest, the limits' times run down) and at the
@@ -460,6 +470,10 @@ actor Courier {
     private let store: AnnotationStore
     private let feed: AsyncStream<SidebarHost.Event>.Continuation
     private let live: Bool
+    /// Whether History reads how sends go (this is the bar holding the lock).
+    private let shares: Bool
+    /// Sessions whose next send takes every open mark again (History's arrow).
+    private var sendAll: Set<String> = []
     private var delivery: [String: DeliveryState] = [:]
     private var deliverAt: [String: DeliverWindow] = [:]
     private var sending: Set<String> = []
@@ -467,20 +481,25 @@ actor Courier {
     /// Each session's wait, with a token of its own: an older one never clears a newer.
     private var waits: [String: (token: UUID, task: Task<Void, Never>)] = [:]
 
-    init(store: AnnotationStore, feed: AsyncStream<SidebarHost.Event>.Continuation, live: Bool) {
+    init(store: AnnotationStore, feed: AsyncStream<SidebarHost.Event>.Continuation, live: Bool, shares: Bool = false) {
         self.store = store
         self.feed = feed
         self.live = live
+        self.shares = shares
     }
 
-    private func publish() { feed.yield(.delivery(delivery, deliverAt)) }
+    private func publish() {
+        feed.yield(.delivery(delivery, deliverAt))
+        if shares { SendMailbox.write(delivery) }
+    }
 
     private func terminals() async -> [AgentTerminal] {
         await SidebarHost.sessions(store: store, deliverHeld: false)
     }
 
     /// "Send now": straight into each session's tab, busy or not.
-    func now(_ ids: [String]) async {
+    func now(_ ids: [String], all: Bool = false) async {
+        if all { sendAll.formUnion(ids) }
         for id in ids {
             waits[id]?.task.cancel()
             waits[id] = nil
@@ -537,8 +556,9 @@ actor Courier {
         publish()
         repeat {
             sendAfter.remove(id)
+            let all = sendAll.remove(id) != nil
             if live {
-                let result = await MarkSave.deliver(to: [id], store: store, aki: selfCommand)
+                let result = await MarkSave.deliver(to: [id], store: store, aki: selfCommand, all: all)
                 // (Nothing left to send, or another Aki sending it: no word on the button.)
                 delivery[id] = result.reached.contains(id) ? .sent : result.held.contains(id) ? .held
                     : result.failed.contains(id) ? .failed : nil

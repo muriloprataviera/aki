@@ -15,20 +15,30 @@ enum HistoryHost {
         let store = AnnotationStore(directory: AkiHome.default.url)
         switch arguments.first {
         case "feed":
-            // Watching: the store looked at every 3 s (read again only when it changed), the
-            // sessions every 15 s, the disk every minute; a line only when something differs.
+            // Watching: the store and the sends' states looked at each second (read again
+            // only when they changed), the sessions every 15 s, the disk every minute; a line
+            // only when something differs.
             let parent = getppid()
             var last = ""
             var stamp: Date?
+            var sendStamp: Date?
+            var all: [Annotation] = []
             var terminals: [AgentTerminal] = []
             var disk: DiskUsage?
             var scanned = Date.distantPast
             var measured = Date.distantPast
+            func modified(_ url: URL) -> Date? {
+                (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            }
             repeat {
-                let modified = (try? store.fileURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-                let all = await store.list(.init()).annotations
+                var changed = last.isEmpty
+                let storeModified = modified(store.fileURL)
+                if storeModified != stamp || last.isEmpty {
+                    all = await store.list(.init()).annotations
+                    stamp = storeModified
+                    changed = true
+                }
                 let pending = all.filter { $0.status == "pending" }
-                var changed = modified != stamp || last.isEmpty
                 if Date().timeIntervalSince(scanned) >= 15 || changed {
                     terminals = Self.terminals(pending: pending)
                     scanned = Date()
@@ -39,7 +49,11 @@ enum HistoryHost {
                     measured = Date()
                     changed = true
                 }
-                stamp = modified
+                let sendModified = modified(SendMailbox.statesURL())
+                if sendModified != sendStamp {
+                    sendStamp = sendModified
+                    changed = true
+                }
                 if changed {
                     let line = Self.feed(all: all, terminals: terminals, disk: disk, domain: domain)
                     if line != last {
@@ -49,7 +63,7 @@ enum HistoryHost {
                     }
                 }
                 guard arguments.contains("--watch") else { return }
-                try? await Task.sleep(for: .seconds(3))
+                try? await Task.sleep(for: .seconds(1))
             } while getppid() == parent
         case "sessions":
             let terminals = Self.terminals()
@@ -89,7 +103,7 @@ enum HistoryHost {
         let selection = RingSelection(terminals: terminals, settings: prefs.ringSettings, selected: nil, now: Date())
         let keep = prefs.keepDays
         return encode(HistoryFeed.build(annotations: all, terminals: terminals, selection: selection,
-                                        keepDays: keep, disk: disk))
+                                        delivery: SendMailbox.barRunning() ? SendMailbox.states() : [:], keepDays: keep, disk: disk))
     }
 
     static func act(_ arguments: [String], store: AnnotationStore) async {
@@ -100,7 +114,7 @@ enum HistoryHost {
             for id in rest { _ = try? await store.update(id, with: ["status": .string("completed")]) }
         case "delete":
             for id in rest { _ = try? await store.delete(id) }
-        case "resend" where fixture, "open" where fixture, "resume" where fixture:
+        case "open" where fixture, "resume" where fixture:
             // A test: nothing reaches this computer's terminals; only what would be done.
             print("dry-run \(verb) \(rest.joined(separator: " "))")
         case "send":
@@ -108,6 +122,8 @@ enum HistoryHost {
             // went or is done; then the session gets them (after the usual wait).
             guard let target = rest.first, let terminal = Self.terminals().first(where: { $0.id == target }) else { return }
             await MarkMoves.moveOrCopy(Array(rest.dropFirst()), to: terminal, store: store)
+            // The bar's courier sends them after its wait (and its button counts down).
+            if SendMailbox.barRunning(), SendMailbox.post(.init(later: [target])) { return }
             if fixture {
                 print("dry-run deliver \(target)")
                 return
@@ -116,6 +132,14 @@ enum HistoryHost {
             _ = await MarkSave.deliver(to: [terminal.id], store: store, aki: selfCommand)
         case "resend":
             guard let id = rest.first else { return }
+            if SendMailbox.barRunning(), SendMailbox.post(.init(now: [id], all: true)) {
+                print("posted")
+                return
+            }
+            if fixture {
+                print("dry-run resend \(id)")
+                return
+            }
             let result = await MarkSave.deliver(to: [id], store: store, aki: selfCommand, all: true)
             print(result.reached.contains(id) ? "sent" : result.held.contains(id) ? "held" : "failed")
         case "open":
