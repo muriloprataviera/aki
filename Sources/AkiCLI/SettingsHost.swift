@@ -206,6 +206,9 @@ enum SettingsHost {
                 connections()
                 rescan()
             }
+        case "quit":
+            // The bar quits Aki (for this session): asked through its outbox.
+            _ = SendMailbox.post(.init(quit: true))
         case "search":
             rescan()
             connections()

@@ -118,7 +118,8 @@ export default class AkiExtension extends Extension {
             this._sidebar.onPinMenu = () => this._indicator?.rebuild();
             this._sidebar.onSettings = page => this._openSettings(page);
             // "Quit Aki": the extension turns itself off (Extensions brings it back).
-            this._sidebar.onQuit = () => Main.extensionManager.disableExtension(this.uuid);
+            // "Quit Aki": gone until the next login, as on the Mac (it stays on in Extensions).
+            this._sidebar.onQuit = () => this._quitForNow();
             if (this._testHooks) {
                 this._testHooks.sidebar = this._sidebar;
                 this._testHooks.indicator = this._indicator;
@@ -159,6 +160,18 @@ export default class AkiExtension extends Extension {
         this._marking = null;
         this._aki = null;
         this._settings = null;
+    }
+
+    /** Everything off for this session; the extension stays on, so Aki is back at login. */
+    _quitForNow() {
+        Main.wm.removeKeybinding('mark');
+        Main.wm.removeKeybinding('history');
+        this._indicator?.destroy();
+        this._indicator = null;
+        this._sidebar?.destroy();
+        this._sidebar = null;
+        this._marking?.close();
+        this._aki?.stopServer();
     }
 
     _open() {

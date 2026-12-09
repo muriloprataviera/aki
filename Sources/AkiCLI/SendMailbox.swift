@@ -14,10 +14,27 @@ import Darwin
 /// each session's send went to `delivery.json`. With no bar running, History sends itself.
 enum SendMailbox {
     struct Request: Codable {
+        init(now: [String] = [], later: [String] = [], all: Bool = false, quit: Bool = false) {
+            self.now = now
+            self.later = later
+            self.all = all
+            self.quit = quit
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            now = try c.decodeIfPresent([String].self, forKey: .now) ?? []
+            later = try c.decodeIfPresent([String].self, forKey: .later) ?? []
+            all = try c.decodeIfPresent(Bool.self, forKey: .all) ?? false
+            quit = try c.decodeIfPresent(Bool.self, forKey: .quit) ?? false
+        }
+
         /// Sessions to send to: now (every open mark again when `all`), or after the usual wait.
         var now: [String] = []
         var later: [String] = []
         var all = false
+        /// Quit Aki (Settings' footer), the bar and all, until the next login.
+        var quit = false
     }
 
     struct States: Codable {

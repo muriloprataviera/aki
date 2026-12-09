@@ -1236,7 +1236,9 @@ export class Sidebar {
         for (const [id, s] of wanted) {
             let icon = this._apps.get(id);
             if (!icon) {
-                const app = Shell.AppSystem.get_default().lookup_app(`${s.app}.desktop`);
+                // (The core's name; "orca.desktop" is GNOME's screen reader, the terminals app is orca-ide.)
+                const app = (s.app === 'orca' ? ['orca-ide'] : [s.app])
+                    .map(d => Shell.AppSystem.get_default().lookup_app(`${d}.desktop`)).find(Boolean);
                 icon = new St.Icon({gicon: app?.get_icon() ?? Gio.ThemedIcon.new('utilities-terminal')});
                 this._root.add_child(icon);
                 this._apps.set(id, icon);

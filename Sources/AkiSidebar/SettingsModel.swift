@@ -149,9 +149,9 @@ public struct SettingsModel: Codable, Equatable, Sendable {
     ]
 
     /// What a button may ask for: the core does these (`aki settings`, its stdin)…
-    public static let coreActions: Set<String> = ["search", "recentre", "clean-pictures", "screenshots-scan", "screenshots-trash"]
+    public static let coreActions: Set<String> = ["quit", "search", "recentre", "clean-pictures", "screenshots-scan", "screenshots-trash"]
     /// …and each system's window does these itself; `page:` and `connect:` take an argument.
-    public static let windowActions: Set<String> = ["quit", "open-data"]
+    public static let windowActions: Set<String> = ["open-data"]
     public static let actionPrefixes = ["page:", "connect:"]
 
     public enum Keys {

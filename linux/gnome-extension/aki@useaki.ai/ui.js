@@ -97,9 +97,13 @@ export function icon(name, size, classes = []) {
     return w;
 }
 
-/** An app's own icon (the system's .desktop id), or nothing. */
+/** The core's app names as this system's .desktop ids, best first ("orca.desktop" is
+ * GNOME's screen reader: the terminals app is orca-ide). */
+export const DESKTOP_IDS = {orca: ['orca-ide']};
+
+/** An app's own icon (the core's app name), or nothing. */
 export function appIcon(id, size) {
-    const info = id && GioUnix.DesktopAppInfo.new(`${id}.desktop`);
+    const info = id && (DESKTOP_IDS[id] ?? [id]).map(d => GioUnix.DesktopAppInfo.new(`${d}.desktop`)).find(Boolean);
     const icon = info?.get_icon();
     return icon ? new Gtk.Image({gicon: icon, pixel_size: size, valign: Gtk.Align.CENTER}) : null;
 }

@@ -219,6 +219,7 @@ enum SidebarHost {
                 if language != L10n.language { feed.yield(.language(language)) }
                 guard barLock != nil else { continue }
                 for request in SendMailbox.take() {
+                    if request.quit { feed.yield(.act(SidebarAction("quit"))) }
                     if !request.now.isEmpty { Task { await courier.now(request.now, all: request.all) } }
                     if !request.later.isEmpty {
                         Task { await courier.later(request.later, auto: prefs.autoDeliver, wait: Double(prefs.waitIdleSeconds)) }

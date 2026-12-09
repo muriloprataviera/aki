@@ -373,8 +373,12 @@ class SettingsWindow {
             this.scroll.vadjustment.value = 0;
             this._render();
         } else if (item.action === 'quit') {
-            run('gnome-extensions', ['disable', 'aki@useaki.ai']);
-            this.window.close();
+            // The bar quits (until the next login), then this window.
+            this._send({do: 'quit'});
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 300, () => {
+                this.window.close();
+                return GLib.SOURCE_REMOVE;
+            });
         } else if (item.action === 'open-data') {
             Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(GLib.build_filenamev([GLib.get_home_dir(), '.aki']), null), null);
         } else if (item.action) {
