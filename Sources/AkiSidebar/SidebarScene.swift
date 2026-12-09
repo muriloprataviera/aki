@@ -214,6 +214,8 @@ public struct CardBlock: Codable, Equatable, Sendable {
     public var values: [Double]?
     public var labels: [String]?
     public var figures: [[String]]?
+    /// The dot is a ring, not filled (a session working or listening).
+    public var hollow: Bool?
     /// Blocks of one group go together when the card runs out of room.
     public var group: String?
     public var color: RGBA?

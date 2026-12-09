@@ -254,6 +254,18 @@ public final class SidebarSession {
             if name.isEmpty { prefs.projectNames[parts[0]] = nil } else { prefs.projectNames[parts[0]] = name }
         case "screen":
             prefs.sidebarScreen = arg
+        case "row":
+            // A folder in the "by agent" card: its session (of that AI) gets the marks.
+            let parts = arg.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { return [] }
+            let match = inputs.terminals.filter { $0.worktree == parts[1] }
+            guard let t = match.first(where: { $0.agent.rawValue == parts[0] }) ?? match.first else { return [] }
+            inputs.destination = t.id
+            relayout()
+            return [SidebarAction("destination", id: t.id)]
+        case "eye":
+            // A folder hidden from the "by agent" rings, or back.
+            if prefs.hiddenWorktrees.contains(arg) { prefs.hiddenWorktrees.remove(arg) } else { prefs.hiddenWorktrees.insert(arg) }
         case "found":
             return [SidebarAction("settings", id: "agents")]
         case "quit":

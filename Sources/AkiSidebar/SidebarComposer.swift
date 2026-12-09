@@ -206,7 +206,8 @@ public enum SidebarComposer {
         let rings = inputs.rings(selection)
         let layout = layout(rings: rings.count, preferences: p, screen: inputs.screen, workArea: inputs.workArea)
         let frame = frame(layout, preferences: p, screen: inputs.screen, workArea: inputs.workArea)
-        let expanded = pointer.expanded || p.visibility == .alwaysShow
+        // Marking folds it even when kept open.
+        let expanded = pointer.expanded || (p.visibility == .alwaysShow && !inputs.marking)
         var b = Builder(layout: layout)
         // Marking keeps the bar folded (the session sees to it), it doesn't hide it.
         let hidden = p.visibility == .hidden

@@ -290,7 +290,8 @@ function layCard(cr, card) {
 
 function itemParts(cr, b, w, st) {
     const pad = b.action ? st.actionPadding : [0, 0];
-    const textW = w - 2 * pad[0] - st.dot - st.dotGap - (b.trailingText ? 60 : b.trailingIcon ? 14 : 0);
+    const trailing = b.trailing ? layoutSize(textLayout(cr, b.trailing))[0] + 8 + (b.trailingIcon ? 14 : 0) : 0;
+    const textW = w - 2 * pad[0] - st.dot - st.dotGap - (b.trailingText ? 60 : trailing || (b.trailingIcon ? 14 : 0));
     return b.lines ? b.lines.map(spans => textLayout(cr, spans, {width: textW}))
         : [textLayout(cr, b.spans, {width: textW, maxLines: b.maxLines ?? 1})];
 }
@@ -415,7 +416,9 @@ function paintBlock(cr, box, st, hovered) {
             [trailingW] = layoutSize(l);
             drawLayout(cr, l, x + w - trailingW, y);
         }
-        rowText(b.spans, tx, y, w - (tx - x) - trailingW - 6);
+        // (Beside a small button the words sit on its middle.)
+        const [, sh] = layoutSize(textLayout(cr, b.spans));
+        rowText(b.spans, tx, y + Math.max(0, (h - sh) / 2), w - (tx - x) - trailingW - 6);
         break;
     }
     case 'chart': {
@@ -521,8 +524,25 @@ function paintBlock(cr, box, st, hovered) {
         if (b.agent && b.lines) {
             source(cr, b.color ?? PAPER);
             glyph(cr, b.agent, x + pad[0] + st.dot / 2 + 1, y + pad[1] + firstH / 2, st.dot + 4);
+        } else if (b.color && b.hollow) {
+            source(cr, b.color);
+            cr.newSubPath();
+            cr.arc(x + pad[0] + st.dot / 2, y + pad[1] + firstH / 2, st.dot / 2 - 0.75, 0, Math.PI * 2);
+            cr.setLineWidth(1.5);
+            cr.stroke();
         } else if (b.color) {
             dot(b.color, x + pad[0] + st.dot / 2, y + pad[1] + firstH / 2, st.dot);
+        }
+        if (b.trailing) {
+            // Its state at the right (and a check after it on the chosen one).
+            const l = textLayout(cr, b.trailing);
+            const [tw] = layoutSize(l);
+            const after = b.trailingIcon ? 14 : 0;
+            drawLayout(cr, l, x + w - pad[0] - after - tw, y + pad[1]);
+            if (b.trailingIcon) {
+                source(cr, st.paper);
+                drawIcon(cr, b.trailingIcon, x + w - pad[0] - 5, y + pad[1] + firstH / 2, 8);
+            }
         }
         let ty = y + pad[1];
         for (const l of parts) {
@@ -541,7 +561,7 @@ function paintBlock(cr, box, st, hovered) {
             if (b.trailingIcon)
                 drawIcon(cr, b.trailingIcon, x + w - pad[0] - pw + 10, y + h / 2, 8);
             drawLayout(cr, l, x + w - pad[0] - pw + 17, y + (h - tlh) / 2);
-        } else if (b.trailingIcon) {
+        } else if (b.trailingIcon && !b.trailing) {
             source(cr, hovered ? st.hoverText : st.keyText);
             drawIcon(cr, b.trailingIcon, x + w - pad[0] - 6, y + h / 2, 10);
         }
@@ -646,6 +666,12 @@ export class Sidebar {
         marking.onChange(() => {
             if (this._stopped)
                 return;
+            // Its picture is being taken: Aki steps out of it at once (the core's fold
+            // would come a frame late); back, folded, once marking is up.
+            this._capturing = marking.busy && !marking.isOpen;
+            this._root.visible = !this._capturing && !(this._scene?.hidden ?? false);
+            if (this._capturing)
+                this._card.visible = false;
             const seen = `${marking.busy}|${marking.queue.length}`;
             if (seen === this._markingSeen)
                 return;
@@ -841,7 +867,7 @@ export class Sidebar {
         this._root.set_size(Math.ceil(f.w), Math.ceil(f.h));
         for (const a of [this._below, this._above, this._moving])
             a.set_size(Math.ceil(f.w), Math.ceil(f.h));
-        this._root.visible = !scene.hidden;
+        this._root.visible = !scene.hidden && !this._capturing;
         this._below.queue_repaint();
         this._above.queue_repaint();
         this._syncMotion(scene);

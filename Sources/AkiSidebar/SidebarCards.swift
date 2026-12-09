@@ -30,7 +30,7 @@ public enum SidebarCards {
                 $0.spans = [text(L10n.t("Looking for your open sessions (terminals, the Claude and Codex apps)…"), SidebarLook.paper)]
                 $0.maxLines = 4
             }]
-        case .agent: return nil
+        case .agent(let group): blocks = agentGroup(group, inputs: inputs)
         }
         let style = CardStyle()
         // Lines of one list sit closer than the card's sections (the Mac's inner stacks).
@@ -64,6 +64,13 @@ public enum SidebarCards {
         }
         return SceneCard(id: ring.id, anchor: anchor, side: side, width: Double(SidebarLayout.cardWidth), blocks: spaced, pinned: pinned)
     }
+
+    /// The Mac says so by name; elsewhere, "this computer".
+    #if os(macOS)
+    static let onMac = true
+    #else
+    static let onMac = false
+    #endif
 
     /// "now", "4 min", "2 h", "3 d".
     public static func ago(_ date: Date, now: Date = Date()) -> String {
@@ -349,6 +356,15 @@ public enum SidebarCards {
         if let week = limits.week { limitBlock(L10n.t("Week"), week, length: 7 * 24 * 3600) }
         if let five = limits.fiveHour { limitBlock(L10n.t("5-hour session"), five, length: 5 * 3600) }
         if let month = limits.month { limitBlock(L10n.t("Month"), month, length: 30 * 24 * 3600) }
+        // Claude's resets live on claude.ai.
+        if limits.agent == .claude {
+            blocks.append(block(.row) {
+                $0.spans = [text(L10n.t("Limit resets"), SidebarLook.paper, weight: 600)]
+                $0.trailingText = [text(L10n.t("Reset in Claude"), SidebarLook.paper, weight: 600)]
+                $0.trailingIcon = "arrow.up.right"
+                $0.action = "reset|claude"
+            })
+        }
         if let week = limits.week, let pace = UsageLimits.pace(of: week, now: now), let resets = week.resets {
             // Today's allowance so far ends at the end of today's seventh of the week.
             let day: TimeInterval = 24 * 3600
@@ -367,15 +383,6 @@ public enum SidebarCards {
                 $0.spans = [text("\(pace)% \(L10n.t("of an even week's pace so far (under 100% is on track)"))",
                                  pace > 100 ? SidebarLook.red : SidebarLook.secondary)]
                 $0.maxLines = 1
-            })
-        }
-        // Claude's resets live on claude.ai.
-        if limits.agent == .claude {
-            blocks.append(block(.row) {
-                $0.spans = [text(L10n.t("Limit resets"), SidebarLook.paper, weight: 600)]
-                $0.trailingText = [text(L10n.t("Reset in Claude"), SidebarLook.paper, weight: 600)]
-                $0.trailingIcon = "arrow.up.right"
-                $0.action = "reset|claude"
             })
         }
         let spend = inputs.spend[limits.agent.rawValue]
@@ -471,7 +478,7 @@ public enum SidebarCards {
                     })
                 }
                 allTime.append(block(.paragraph) {
-                    $0.spans = [text(L10n.t("From the logs on this computer."), SidebarLook.secondary.opacity(0.8))]
+                    $0.spans = [text(L10n.t(SidebarCards.onMac ? "From the logs on this Mac." : "From the logs on this computer."), SidebarLook.secondary.opacity(0.8))]
                     $0.gap = 5
                 })
             }
@@ -486,6 +493,56 @@ public enum SidebarCards {
             $0.keep = true
         })
         return Array(blocks.dropLast(2)) + groupTag(week, "week") + groupTag(allTime, "all") + Array(blocks.suffix(2))
+    }
+
+    /// The "by agent" ring's card: its folders, each with its state (the Mac's GroupCard).
+    static func agentGroup(_ group: AgentGroup, inputs: SidebarInputs) -> [CardBlock] {
+        let count = group.sessions.count
+        var blocks: [CardBlock] = [block(.header) {
+            $0.agent = group.agent.rawValue
+            $0.glyph = SidebarLook.paper
+            $0.small = true
+            $0.lines = [[text(group.agent.displayName, SidebarLook.paper, size: title, weight: 600)],
+                        [text("\(count) \(L10n.t(count == 1 ? "terminal" : "terminals"))")]]
+            $0.trailing = group.pending > 0 ? [text("\(group.pending) \(L10n.t("pending"))", SidebarLook.red, weight: 600)] : nil
+        }, block(.hairline)]
+        if group.sessions.isEmpty && group.hidden.isEmpty {
+            blocks.append(block(.paragraph) { $0.spans = [text(L10n.t("No terminals open right now."))] })
+        }
+        // The folder whose session gets the marks.
+        let chosen = inputs.terminals.first { $0.id == inputs.destination }?.worktree
+        func shortName(_ name: String) -> String {
+            let trimmed = name.replacingOccurrences(of: #"^\d+[_\-. ]+"#, with: "", options: .regularExpression)
+            return trimmed.isEmpty ? name : trimmed
+        }
+        func row(_ s: AgentSession, hidden: Bool) -> CardBlock {
+            let base = shortName(s.name)
+            let clash = inputs.sessions.contains { $0.worktree != s.worktree && shortName($0.name) == base }
+            let label = clash ? s.branch.map { "\(base) · \($0)" } ?? base : base
+            let selected = !hidden && chosen == s.worktree
+            let status = s.pending > 0 ? "\(s.pending) \(L10n.t("pending"))" : s.working ? L10n.t("working")
+                : s.listening ? L10n.t("listening") : s.branch ?? L10n.t("idle")
+            return block(.item) {
+                $0.color = s.pending > 0 ? SidebarLook.red : s.working || s.listening ? SidebarLook.red : SidebarLook.ringTrack
+                $0.hollow = s.pending == 0 && (s.working || s.listening) ? true : nil
+                $0.spans = [text(label, hidden ? SidebarLook.secondary : SidebarLook.paper, weight: selected ? 600 : 400)]
+                if hidden {
+                    $0.trailingIcon = "eye"
+                    $0.action = "eye|" + s.worktree
+                } else {
+                    $0.trailing = [text(status, s.pending > 0 ? SidebarLook.red : SidebarLook.secondary)]
+                    $0.trailingIcon = selected ? "check" : nil
+                    $0.action = "row|\(group.agent.rawValue)|\(s.worktree)"
+                }
+                $0.gap = 3
+            }
+        }
+        for s in group.sessions.prefix(10) { blocks.append(row(s, hidden: false)) }
+        if !group.hidden.isEmpty {
+            blocks.append(block(.title) { $0.spans = [text(L10n.t("Hidden terminals"), SidebarLook.secondary, weight: 600)] })
+            for s in group.hidden { blocks.append(row(s, hidden: true)) }
+        }
+        return blocks
     }
 
     /// Blocks that only show together (the card drops them all or none).

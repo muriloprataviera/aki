@@ -121,6 +121,12 @@ enum SidebarHost {
         if let fixture {
             feed.yield(.terminals(fixture.terminals(now: Date())))
             feed.yield(.usage(fixture.limits(now: Date())))
+            // The "by agent" rings: the same sessions by folder.
+            feed.yield(.sessions(fixture.sessions.map {
+                AgentSession(worktree: $0.worktree, branch: $0.branch,
+                             agents: [$0.agent.flatMap(AgentSession.Agent.init(rawValue:)) ?? .claude],
+                             working: $0.state == "working", pending: $0.pending?.count ?? 0, pendingComments: $0.pending ?? [])
+            }))
             let (status, sent) = fixture.extras(now: Date())
             feed.yield(.extras(status, sent))
             // Tokens from this computer's real logs (only read), to see the limits cards whole.
@@ -150,6 +156,8 @@ enum SidebarHost {
         }
         let ledger = TokenLedger()
         Task.detached {
+            var spendKey = ""
+            var spendAt = Date.distantPast
             while true {
                 let claude = (UsageLimits.claude(from: ClaudeStatus.all()) ?? ClaudeAppUsage.read())?.current()
                 let codex = UsageLimits.codex()?.current()
@@ -157,8 +165,16 @@ enum SidebarHost {
                 feed.yield(.usage(limits))
                 // Tokens and their $ (the limits cards): the logs read since the last pass;
                 // once, the older ones by day (the streak, the busiest day).
-                ledger.update()
-                feed.yield(.spend(Self.spend(ledger, limits: limits)))
+                // Summed again only when the logs grew, the week moved, the day turned, or
+                // every ten minutes (adding up the week for nothing new was most of the
+                // Mac's idle time).
+                let key = limits.map { "\($0.agent.rawValue)\($0.week?.resets?.timeIntervalSince1970 ?? 0)" }.sorted().joined()
+                    + "|\(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)"
+                if ledger.update() || key != spendKey || Date().timeIntervalSince(spendAt) > 600 {
+                    spendKey = key
+                    spendAt = Date()
+                    feed.yield(.spend(Self.spend(ledger, limits: limits)))
+                }
                 if ledger.needsBackfill {
                     ledger.backfill()
                     feed.yield(.spend(Self.spend(ledger, limits: limits)))
@@ -361,6 +377,10 @@ enum SidebarHost {
                             "delivered_at": .null, "read_at": .null,
                         ])
                     }
+                    changed()
+                    // …and go to it, as new marks do.
+                    try? await Task.sleep(for: .seconds(3))
+                    _ = await MarkSave.deliver(to: [target.id], store: store, aki: selfCommand)
                     changed()
                 }
             default:

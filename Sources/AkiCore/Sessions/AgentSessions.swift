@@ -17,6 +17,17 @@ public struct AgentSession: Identifiable, Equatable, Sendable {
     public var pendingComments: [String] = []
 
     public var name: String { URL(filePath: worktree).lastPathComponent }
+
+    public init(worktree: String, branch: String? = nil, agents: [Agent], listening: Bool = false, working: Bool = false,
+                pending: Int = 0, pendingComments: [String] = []) {
+        self.worktree = worktree
+        self.branch = branch
+        self.agents = agents
+        self.listening = listening
+        self.working = working
+        self.pending = pending
+        self.pendingComments = pendingComments
+    }
 }
 
 /// Finds running agents (`claude`, `codex`) and groups them by worktree.
