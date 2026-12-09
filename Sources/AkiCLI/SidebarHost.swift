@@ -1,0 +1,170 @@
+import AkiCore
+import AkiSidebar
+import AkiText
+import Foundation
+
+/// `aki sidebar`: the bar for a shell that isn't Swift (Linux's GNOME extension). It
+/// reads the pointer and the shell's news as JSON lines on stdin and writes back what to
+/// draw (`{"scene": …}`) and what to do (`{"do": …}`), one line each, until stdin closes.
+///
+/// In: {"screen":[x,y,w,h],"work":[x,y,w,h]}  {"move":[x,y]}  {"leave":true}
+///     {"press":[button,x,y]}  {"release":[button,x,y]}  {"card":[w,h]}  {"perform":"key"}
+///     {"marking":bool,"queue":n}  {"destination":"id"}  {"keys":{"mark":"…","history":"…"}}
+enum SidebarHost {
+    enum Event: Sendable {
+        case line(String)
+        case terminals([AgentTerminal])
+        case usage([UsageLimits])
+        case preferences(SidebarPreferences)
+        case tick
+        case end
+    }
+
+    static func run() async {
+        var inputs = SidebarInputs()
+        inputs.preferences = SidebarPreferences.load()
+        let session = SidebarSession(inputs: inputs)
+        session.onPreferences = { new, old in new.save(over: old) }
+        let store = AnnotationStore(directory: AkiHome.default.url)
+        let (events, feed) = AsyncStream<Event>.makeStream()
+
+        // The shell's lines, on a thread of their own (reading blocks).
+        Thread.detachNewThread {
+            while let line = readLine(strippingNewline: true) { feed.yield(.line(line)) }
+            feed.yield(.end)
+        }
+        // The sessions every 3 s (as the Mac's sidebar), the limits every minute, the
+        // settings every 2 s (the Settings window may change them), time for the folds.
+        Task.detached {
+            while true {
+                let pending = await store.list(.init(status: "pending")).annotations
+                let terminals = AgentSessions.terminals(pending: pending)
+                if pending.contains(where: { $0["delivery_held"] == .bool(true) }) {
+                    _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: selfCommand)
+                }
+                feed.yield(.terminals(terminals))
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+        Task.detached {
+            while true {
+                let claude = (UsageLimits.claude(from: ClaudeStatus.all()) ?? ClaudeAppUsage.read())?.current()
+                let codex = UsageLimits.codex()?.current()
+                feed.yield(.usage([claude, codex].compactMap { $0 }))
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
+        Task.detached {
+            while true {
+                try? await Task.sleep(for: .seconds(2))
+                feed.yield(.preferences(SidebarPreferences.load()))
+            }
+        }
+        Task.detached {
+            while true {
+                try? await Task.sleep(for: .milliseconds(100))
+                feed.yield(.tick)
+            }
+        }
+
+        var last = ""
+        var minute = 0
+        for await event in events {
+            var actions: [SidebarAction] = []
+            switch event {
+            case .end:
+                return
+            case .terminals(let list):
+                session.update { $0.terminals = list; $0.now = Date() }
+            case .usage(let list):
+                session.update { $0.usage = list }
+            case .preferences(let prefs):
+                if prefs != session.inputs.preferences { session.update { $0.preferences = prefs } }
+            case .tick:
+                session.tick()
+                // Sessions go to rest by the clock, the limits' times run down: looked at each minute.
+                let now = Int(Date().timeIntervalSince1970 / 60)
+                if now != minute {
+                    minute = now
+                    session.update { $0.now = Date() }
+                }
+            case .line(let line):
+                actions = await handle(line, session: session, store: store)
+            }
+            for action in actions { emit(["do": action]) }
+            let scene = encode(["scene": session.scene])
+            if scene != last {
+                print(scene)
+                fflush(stdout)
+                last = scene
+            }
+        }
+    }
+
+    private static func handle(_ line: String, session: SidebarSession, store: AnnotationStore) async -> [SidebarAction] {
+        guard let data = line.data(using: .utf8),
+            let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return [] }
+        func numbers(_ key: String) -> [Double]? { (message[key] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue } }
+        func rect(_ v: [Double]?) -> SceneRect? { v.flatMap { $0.count == 4 ? SceneRect(x: $0[0], y: $0[1], w: $0[2], h: $0[3]) : nil } }
+        var actions: [SidebarAction] = []
+        if let screen = rect(numbers("screen")) {
+            let work = rect(numbers("work")) ?? screen
+            session.update {
+                $0.screen = screen
+                $0.workArea = work
+            }
+        }
+        if let keys = message["keys"] as? [String: String] {
+            session.update {
+                if let mark = keys["mark"] { $0.markKeys = mark }
+                $0.historyKeys = keys["history"]
+            }
+        }
+        if message.keys.contains("destination") {
+            session.update { $0.destination = message["destination"] as? String }
+        }
+        if let marking = message["marking"] as? Bool {
+            session.update {
+                $0.marking = marking
+                $0.queuedMarks = (message["queue"] as? NSNumber)?.intValue ?? $0.queuedMarks
+            }
+        }
+        if let move = numbers("move"), move.count == 2 { session.pointerMoved(x: move[0], y: move[1]) }
+        if message["leave"] != nil { session.pointerLeft() }
+        if let card = numbers("card"), card.count == 2 { session.cardLaidOut(width: card[0], height: card[1]) }
+        if let press = numbers("press"), press.count == 3 { actions += session.pressed(button: Int(press[0]), x: press[1], y: press[2]) }
+        if let release = numbers("release"), release.count == 3 { actions += session.released(button: Int(release[0]), x: release[1], y: release[2]) }
+        if let key = message["perform"] as? String { actions += session.perform(key) }
+
+        // What the core does itself; the rest goes to the shell.
+        var forShell: [SidebarAction] = []
+        for action in actions {
+            switch action.action {
+            case "deliver":
+                if let id = action.id { _ = await MarkSave.deliver(to: [id], store: store, aki: selfCommand) }
+            case "resolve":
+                if let id = action.id, let terminal = session.inputs.terminals.first(where: { $0.id == id }) {
+                    let now = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(Date())
+                    for mark in terminal.pendingIDs {
+                        _ = try? await store.update(mark, with: ["status": .string("completed"), "resolved_at": .string(now)])
+                    }
+                }
+            default:
+                forShell.append(action)
+            }
+        }
+        return forShell
+    }
+
+    private static func encode<T: Encodable>(_ value: [String: T]) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
+
+    private static func emit(_ value: [String: SidebarAction]) {
+        print(encode(value))
+        fflush(stdout)
+    }
+}

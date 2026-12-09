@@ -37,7 +37,7 @@ for name, found in tables.items():
         print(f"✓ {name}: {len(found)} texts")
 
 used = set()
-for folder in ("Sources/Aki", "Sources/AkiText"):
+for folder in ("Sources/Aki", "Sources/AkiText", "Sources/AkiSidebar", "Sources/AkiCore", "Sources/AkiCLI"):
     for swift in (ROOT / folder).rglob("*.swift"):
         if "Codenotch" not in swift.parts:
             used |= set(USED.findall(swift.read_text()))

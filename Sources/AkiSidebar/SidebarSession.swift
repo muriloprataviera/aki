@@ -1,0 +1,486 @@
+import AkiCore
+import AkiText
+import Foundation
+
+/// Something the bar asks its shell to do (what only that system can: open marking,
+/// a window, a menu at the pointer…).
+public struct SidebarAction: Codable, Equatable, Sendable {
+    /// "mark", "history", "settings", "open" (go to the session), "destination" (marks go
+    /// there now), "deliver", "resolve", "menu", "copy", "folder", "refresh".
+    public var action: String
+    public var id: String?
+    public var text: String?
+    public var menu: [SidebarMenuItem]?
+    /// Where (screen coordinates): a menu's place.
+    public var at: [Double]?
+
+    public init(_ action: String, id: String? = nil, text: String? = nil, menu: [SidebarMenuItem]? = nil, at: [Double]? = nil) {
+        self.action = action
+        self.id = id
+        self.text = text
+        self.menu = menu
+        self.at = at
+    }
+}
+
+/// The bar's behaviour under the pointer, the same on every system: when it opens and
+/// folds, which ring's card shows, what each corner button and click does. A shell
+/// passes the pointer (screen coordinates) and draws the scenes it gets back.
+public final class SidebarSession {
+    public private(set) var inputs: SidebarInputs
+    public private(set) var pointer = SidebarPointer()
+    /// Settings changed here (keep open, projects, a session hidden…): saved by the shell's host.
+    public var onPreferences: ((SidebarPreferences, SidebarPreferences) -> Void)?
+
+    /// Out of the bar this long, it folds; off a ring this long, its card goes; a
+    /// pinned card lets go this long after the pointer leaves.
+    static let foldGrace: TimeInterval = 1.5
+    static let hoverGrace: TimeInterval = 0.6
+    static let aimGrace: TimeInterval = 0.3
+    static let pinnedGrace: TimeInterval = 3
+    static let doubleClick: TimeInterval = 0.4
+
+    private var foldAt: Date?
+    private var unhoverAt: Date?
+    private var pinLetGoAt: Date?
+    private var aimAt: Date?
+    private var aimFrom: CGPoint?
+    private var cardSize: CGSize?
+    private var lastPoint: CGPoint?
+    private var lastClick: (index: Int, at: Date)?
+    private var lastCardClick: (key: String, at: Date)?
+    private var jumpingUntil: Date?
+    private var press: (point: CGPoint, orb: SidebarPointer.Orb?, along: Double)?
+
+    private var rings: [Ring] = []
+    private var layout = SidebarLayout(count: 0, edge: .bottom, scale: 1)
+    private var frame = SceneRect(x: 0, y: 0, w: 0, h: 0)
+    private var selection: RingSelection
+
+    public init(inputs: SidebarInputs) {
+        self.inputs = inputs
+        selection = inputs.selection
+        relayout()
+    }
+
+    // MARK: What the shell tells it
+
+    /// New data (sessions, limits, settings, the screen…).
+    public func update(_ change: (inout SidebarInputs) -> Void) {
+        let before = rings.map(\.id)
+        change(&inputs)
+        relayout()
+        // The rings moved: what's under the pointer is found again.
+        if rings.map(\.id) != before {
+            if let pinned = pointer.pinned, pinned >= rings.count { pointer.pinned = nil }
+            if let hovered = pointer.hovered, hovered >= rings.count { pointer.hovered = nil }
+            if let last = lastPoint { moved(last) }
+        }
+    }
+
+    /// The pointer at (x, y) on the screen.
+    public func pointerMoved(x: Double, y: Double, now: Date = Date()) {
+        let point = CGPoint(x: x - frame.x, y: y - frame.y)
+        lastPoint = point
+        if pointer.dragging || pointer.resizing {
+            drag(point)
+            return
+        }
+        moved(point, now: now)
+    }
+
+    /// The pointer left the bar's reach altogether.
+    public func pointerLeft(now: Date = Date()) {
+        lastPoint = nil
+        pointer.orb = nil
+        pointer.cornerEnd = nil
+        pointer.inside = false
+        if pointer.hovered != nil, pointer.pinned == nil, unhoverAt == nil { unhoverAt = now.addingTimeInterval(Self.hoverGrace) }
+        away(now: now)
+    }
+
+    /// The card's size as the shell laid it out (without its tail).
+    public func cardLaidOut(width: Double, height: Double) {
+        cardSize = CGSize(width: width, height: height)
+    }
+
+    public func pressed(button: Int, x: Double, y: Double, now: Date = Date()) -> [SidebarAction] {
+        let point = CGPoint(x: x - frame.x, y: y - frame.y)
+        guard pointer.expanded else { return [] }
+        if button == 3 { return [menu(at: point, screen: [x, y])] }
+        moved(point, now: now)
+        if pointer.orb == .grip || pointer.orb == .resize {
+            press = (point, pointer.orb, inputs.preferences.alongFraction)
+            pressPrefs = inputs.preferences
+            pressSize = nil
+        }
+        return []
+    }
+
+    public func released(button: Int, x: Double, y: Double, now: Date = Date()) -> [SidebarAction] {
+        let point = CGPoint(x: x - frame.x, y: y - frame.y)
+        if let press {
+            self.press = nil
+            let moved = hypot(point.x - press.point.x, point.y - press.point.y) > 4
+            if pointer.dragging || pointer.resizing || moved {
+                pointer.dragging = false
+                pointer.resizing = false
+                pressSize = nil
+                if let old = pressPrefs, old != inputs.preferences { onPreferences?(inputs.preferences, old) }
+                pressPrefs = nil
+                self.moved(point, now: now)
+                return []
+            }
+        }
+        guard button == 1 else { return [] }
+        return click(point, now: now)
+    }
+
+    /// A card's action, clicked in the card (its key).
+    public func perform(_ key: String, now: Date = Date()) -> [SidebarAction] {
+        if pointer.pinned == nil { pointer.pinned = pointer.hovered }
+        let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
+        let verb = parts[0], arg = parts.count > 1 ? parts[1] : ""
+        let terminal = inputs.terminals.first { $0.id == arg }
+        var prefs = inputs.preferences
+        defer { save(prefs) }
+        switch verb {
+        case "mark":
+            fold()
+            return [SidebarAction("mark", id: terminal?.id)]
+        case "term":
+            // Twice on a session's line: go to its terminal.
+            let twice = lastCardClick.map { $0.key == key && now.timeIntervalSince($0.at) < Self.doubleClick } ?? false
+            lastCardClick = twice ? nil : (key, now)
+            guard let terminal else { return [] }
+            if twice {
+                pointer.pinned = nil
+                pointer.hovered = nil
+                if prefs.visibility != .alwaysShow { fold() }
+                return [SidebarAction("open", id: terminal.id)]
+            }
+            inputs.destination = terminal.id
+            relayout()
+            return [SidebarAction("destination", id: terminal.id)]
+        case "history", "queue":
+            pointer.pinned = nil
+            pointer.hovered = nil
+            return [SidebarAction("history", id: arg.isEmpty ? nil : arg)]
+        case "hide":
+            prefs.hiddenTerminals.insert(arg)
+            pointer.pinned = nil
+            pointer.hovered = nil
+        case "unhide":
+            prefs.hiddenTerminals.remove(arg)
+        case "unhideall":
+            prefs.hiddenTerminals = []
+        case "deliver":
+            return [SidebarAction("deliver", id: arg)]
+        case "resolve":
+            return [SidebarAction("resolve", id: arg)]
+        case "open":
+            fold()
+            return [SidebarAction("open", id: arg)]
+        case "copy":
+            return [SidebarAction("copy", text: terminal?.worktree)]
+        case "folder":
+            return [SidebarAction("folder", text: terminal?.worktree)]
+        case "keep":
+            prefs.visibility = prefs.visibility == .alwaysShow ? .onHover : .alwaysShow
+        case "projects":
+            prefs.showProjects.toggle()
+        case "hidebar":
+            prefs.visibility = .hidden
+        case "showbar":
+            prefs.visibility = .onHover
+        case "edge":
+            if let edge = SidebarEdge(rawValue: arg) { prefs.edge = edge }
+        case "usagering", "usageline":
+            let bits = arg.split(separator: "|").map(String.init)
+            if bits.count == 2 { prefs.usageChoices["\(bits[0]).\(verb == "usagering" ? "ring" : "line")"] = bits[1] }
+        case "hideusage":
+            prefs.hiddenUsage.insert(arg)
+            pointer.pinned = nil
+            pointer.hovered = nil
+        case "showusage":
+            prefs.hiddenUsage.remove(arg)
+        case "settings":
+            return [SidebarAction("settings")]
+        case "refresh":
+            return [SidebarAction("refresh")]
+        default:
+            break
+        }
+        return []
+    }
+
+    /// Time passing: a fold, a card going, a pinned card letting go.
+    public func tick(now: Date = Date()) {
+        if let at = unhoverAt, now >= at {
+            unhoverAt = nil
+            if pointer.pinned == nil || pointer.pinned != pointer.hovered { pointer.hovered = pointer.pinned }
+        }
+        if let at = aimAt, now >= at {
+            aimAt = nil
+            aimFrom = nil
+            if let last = lastPoint { moved(last, now: now) }
+        }
+        if let at = pinLetGoAt, now >= at {
+            pinLetGoAt = nil
+            pointer.pinned = nil
+            pointer.hovered = nil
+            away(now: now)
+        }
+        if let at = foldAt, now >= at {
+            foldAt = nil
+            fold()
+        }
+        if let at = jumpingUntil, now >= at {
+            jumpingUntil = nil
+            if inputs.preferences.visibility != .alwaysShow { fold() }
+        }
+    }
+
+    /// When `tick` has something to do next.
+    public var nextDeadline: Date? {
+        [unhoverAt, aimAt, pinLetGoAt, foldAt, jumpingUntil].compactMap { $0 }.min()
+    }
+
+    public var scene: SidebarScene { SidebarComposer.scene(inputs, effectivePointer) }
+
+    /// Kept open: the bar is up even with the pointer away.
+    private var effectivePointer: SidebarPointer {
+        var p = pointer
+        if inputs.preferences.visibility == .alwaysShow { p.expanded = true }
+        if inputs.marking { p.expanded = false }
+        return p
+    }
+
+    // MARK: Inside
+
+    private func relayout() {
+        selection = inputs.selection
+        rings = inputs.rings(selection)
+        layout = SidebarComposer.layout(rings: rings.count, preferences: inputs.preferences, screen: inputs.screen, workArea: inputs.workArea)
+        frame = SidebarComposer.frame(layout, preferences: inputs.preferences, screen: inputs.screen, workArea: inputs.workArea)
+    }
+
+    private func save(_ prefs: SidebarPreferences) {
+        guard prefs != inputs.preferences else { return }
+        let old = inputs.preferences
+        inputs.preferences = prefs
+        relayout()
+        onPreferences?(prefs, old)
+    }
+
+    private func fold() {
+        pointer.expanded = false
+        pointer.hovered = nil
+        pointer.pinned = nil
+        pointer.orb = nil
+        pointer.cornerEnd = nil
+        pointer.inside = false
+        unhoverAt = nil
+        aimAt = nil
+        aimFrom = nil
+        pinLetGoAt = nil
+    }
+
+    private var expanded: Bool { effectivePointer.expanded }
+
+    var currentRings: [Ring] { rings }
+
+    func pointerOff() {
+        pointer.pinned = nil
+        pointer.hovered = nil
+    }
+
+    /// The open card's frame in the panel, its tail and the gap to the bar included.
+    private var cardRect: CGRect? {
+        guard let index = pointer.hovered ?? pointer.pinned, index < rings.count, let size = cardSize else { return nil }
+        let slot = layout.cardSlot(index)
+        let tail = SidebarLayout.tailLength, reach = SidebarLayout.tailGap + 4
+        switch layout.tailDirection {
+        case .up: return CGRect(x: slot.midX - size.width / 2, y: slot.maxY - tail - size.height, width: size.width, height: size.height + tail + reach)
+        case .down: return CGRect(x: slot.midX - size.width / 2, y: slot.minY - reach, width: size.width, height: size.height + tail + reach)
+        case .leading: return CGRect(x: slot.maxX - tail - size.width, y: slot.midY - size.height / 2, width: size.width + tail + reach, height: size.height)
+        case .trailing: return CGRect(x: slot.minX - reach, y: slot.midY - size.height / 2, width: size.width + tail + reach, height: size.height)
+        }
+    }
+
+    private func moved(_ point: CGPoint, now: Date = Date()) {
+        if !expanded {
+            if layout.wakeRect.contains(point), !inputs.marking, inputs.preferences.visibility != .hidden {
+                pointer.expanded = true
+                foldAt = nil
+            }
+            return
+        }
+        let overResize = layout.resizeRect.contains(point)
+        let overCard = !overResize && (cardRect?.contains(point) ?? false)
+        let towardCard = pointer.hovered != nil && !layout.gripCoreRect.contains(point)
+            && (overCard || layout.cellIndex(at: point) != nil || headingToCard(point))
+        let overGrip = !overResize && !towardCard && layout.gripRect.contains(point)
+        let overMark = inputs.preferences.showSessions && !overCard && layout.markOrbRect.contains(point)
+        let overHistory = layout.card && !overCard && layout.historyOrbRect.contains(point)
+        let overKeep = layout.card && !overCard && layout.hideOrbRect.contains(point)
+        let overSettings = !overCard && layout.orbRect.contains(point)
+        let eye = layout.alongPoint(layout.cellAlongCenter(0) - 40 * layout.scale, out: 30 * layout.scale)
+        let showsEye = inputs.preferences.showSessions && rings.count > 1
+        let overEye = showsEye && hypot(point.x - eye.x, point.y - eye.y) < 13 * layout.scale
+        let end: Int? = !layout.card || overCard ? nil
+            : layout.endZone(start: true).contains(point) ? 0 : layout.endZone(start: false).contains(point) ? 1 : nil
+        pointer.cornerEnd = end
+        pointer.orb = overResize ? .resize : overMark ? .mark : overHistory ? .history : overKeep ? .keep
+            : overSettings ? .settings : overEye ? .eye : overGrip ? .grip : nil
+
+        let inside = layout.bodyRect(expanded: true).insetBy(dx: -16, dy: -16).contains(point) || layout.wakeRect.contains(point)
+            || overCard || pointer.orb != nil
+        pointer.inside = inside
+        // A card opened by a click: stays while you're around, goes 3 s after you leave.
+        if pointer.pinned != nil, !inside {
+            if pinLetGoAt == nil { pinLetGoAt = now.addingTimeInterval(Self.pinnedGrace) }
+        } else {
+            pinLetGoAt = nil
+        }
+        if inside || inputs.preferences.visibility == .alwaysShow || pointer.pinned != nil {
+            foldAt = nil
+        } else if foldAt == nil {
+            foldAt = now.addingTimeInterval(Self.foldGrace)
+        }
+
+        // On the corner buttons or the grip, no card opens; the card wins over the rings under it.
+        let index = rings.isEmpty || overCard || overMark || overGrip || overHistory || overKeep ? nil : layout.cellIndex(at: point)
+        if let index, index < rings.count {
+            unhoverAt = nil
+            if pointer.hovered == index {
+                aimFrom = point
+                aimAt = nil
+            } else if pointer.hovered != nil, headingToCard(point) {
+                // On the way to the card: it stays, unless the pointer rests here.
+                if aimAt == nil { aimAt = now.addingTimeInterval(Self.aimGrace) }
+            } else {
+                aimAt = nil
+                pointer.hovered = index
+                aimFrom = point
+            }
+        } else if overCard {
+            aimAt = nil
+            unhoverAt = nil
+        } else if pointer.hovered != nil, unhoverAt == nil {
+            unhoverAt = now.addingTimeInterval(Self.hoverGrace)
+        }
+    }
+
+    private func away(now: Date) {
+        if pointer.pinned != nil {
+            if pinLetGoAt == nil { pinLetGoAt = now.addingTimeInterval(Self.pinnedGrace) }
+        } else if inputs.preferences.visibility != .alwaysShow, foldAt == nil, pointer.expanded {
+            foldAt = now.addingTimeInterval(Self.foldGrace)
+        }
+    }
+
+    /// Whether the pointer is moving from its ring toward the open card: inside the
+    /// triangle from where it left the ring to the card's far side.
+    private func headingToCard(_ point: CGPoint) -> Bool {
+        guard let start = aimFrom, let card = cardRect else { return false }
+        let back = 28 * layout.scale
+        let from = CGPoint(x: start.x + layout.towardEdge.dx * back, y: start.y + layout.towardEdge.dy * back)
+        let (a, b): (CGPoint, CGPoint) = switch layout.edge {
+        case .right: (CGPoint(x: card.minX, y: card.minY), CGPoint(x: card.minX, y: card.maxY))
+        case .left: (CGPoint(x: card.maxX, y: card.minY), CGPoint(x: card.maxX, y: card.maxY))
+        case .bottom: (CGPoint(x: card.minX, y: card.minY), CGPoint(x: card.maxX, y: card.minY))
+        case .top: (CGPoint(x: card.minX, y: card.maxY), CGPoint(x: card.maxX, y: card.maxY))
+        }
+        func side(_ p: CGPoint, _ q: CGPoint, _ r: CGPoint) -> CGFloat {
+            (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)
+        }
+        let s1 = side(from, a, point), s2 = side(a, b, point), s3 = side(b, from, point)
+        return (s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0)
+    }
+
+    private func click(_ point: CGPoint, now: Date) -> [SidebarAction] {
+        guard expanded else { return [] }
+        if cardRect?.contains(point) ?? false { return [] }  // the card's own clicks come as `perform`
+        switch pointer.orb {
+        case .mark:
+            fold()
+            return [SidebarAction("mark")]
+        case .history:
+            return [SidebarAction("history")]
+        case .keep:
+            return perform("keep", now: now)
+        case .eye:
+            return perform("projects", now: now)
+        case .settings:
+            return [SidebarAction("settings")]
+        case .grip, .resize, nil:
+            break
+        }
+        guard let index = layout.cellIndex(at: point), index < rings.count else {
+            // A click on the bar but off the card and the rings: the open card goes.
+            if pointer.pinned != nil {
+                pointer.pinned = nil
+                pointer.hovered = nil
+            }
+            return []
+        }
+        let isDouble = lastClick.map { $0.index == index && now.timeIntervalSince($0.at) < Self.doubleClick } ?? false
+        lastClick = isDouble ? nil : (index, now)
+        if case .terminal(let terminal) = rings[index] {
+            // Twice: go to it (its Orca tab).
+            if isDouble {
+                pointer.pinned = nil
+                pointer.hovered = nil
+                jumpingUntil = now.addingTimeInterval(0.7)
+                return [SidebarAction("open", id: terminal.id)]
+            }
+            // Once: it's where new marks go, and its card stays open.
+            inputs.destination = terminal.id
+            relayout()
+            pointer.pinned = index
+            pointer.hovered = index
+            return [SidebarAction("destination", id: terminal.id)]
+        }
+        pointer.pinned = pointer.pinned == index ? nil : index
+        pointer.hovered = index
+        return []
+    }
+
+    /// Moving the bar by its grip (to another edge too) or resizing it by its corner.
+    private func drag(_ point: CGPoint) {
+        guard let press else { return }
+        var prefs = inputs.preferences
+        if press.orb == .resize {
+            pointer.resizing = true
+            let d = layout.resizeDirection
+            let reach = (point.x - press.point.x) * d.dx + (point.y - press.point.y) * d.dy
+            let all = SidebarSize.allCases
+            let steps = Int((reach / 26).rounded())
+            let from = all.firstIndex(of: pressSize ?? prefs.size) ?? 1
+            if pressSize == nil { pressSize = prefs.size }
+            prefs.size = all[min(max(from + steps, 0), all.count - 1)]
+        } else {
+            pointer.dragging = true
+            // Where the pointer is on the screen: the nearest edge, and how far along it.
+            let x = frame.x + Double(point.x), y = frame.y + Double(point.y)
+            let s = inputs.screen
+            let distances: [(SidebarEdge, Double)] = [(.left, x - s.x), (.right, s.x + s.w - x), (.top, y - s.y), (.bottom, s.y + s.h - y)]
+            let nearest = distances.min { $0.1 < $1.1 }!.0
+            // Hysteresis: another edge only when clearly nearer than the current one.
+            let current = distances.first { $0.0 == prefs.edge }!.1
+            let best = distances.first { $0.0 == nearest }!.1
+            if nearest != prefs.edge, current - best > 60 { prefs.edge = nearest }
+            prefs.alongFraction = prefs.edge.isVertical
+                ? min(max((y - inputs.workArea.y) / max(inputs.workArea.h, 1), 0), 1)
+                : min(max((x - s.x) / max(s.w, 1), 0), 1)
+        }
+        if prefs != inputs.preferences {
+            inputs.preferences = prefs
+            relayout()
+        }
+    }
+
+    private var pressSize: SidebarSize?
+    private var pressPrefs: SidebarPreferences?
+}

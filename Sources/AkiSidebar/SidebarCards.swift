@@ -1,0 +1,292 @@
+import AkiCore
+import AkiText
+import Foundation
+
+/// What a ring's card says: a session's, the "+N" drawer's, an AI's limits.
+public enum SidebarCards {
+    static let title = 13.7
+    static let body = 9.5
+
+    static func text(_ s: String, _ color: RGBA = SidebarLook.secondary, size: Double = body, weight: Int = 400) -> SceneSpan {
+        SceneSpan(s, size: size, weight: weight, color: color)
+    }
+
+    static func block(_ kind: CardBlock.Kind, _ edit: (inout CardBlock) -> Void = { _ in }) -> CardBlock {
+        var b = CardBlock(kind)
+        edit(&b)
+        return b
+    }
+
+    static func card(for ring: Ring, index: Int, layout: SidebarLayout, inputs: SidebarInputs, selection: RingSelection,
+                     pinned: Bool) -> SceneCard? {
+        let blocks: [CardBlock]
+        switch ring {
+        case .terminal(let t): blocks = terminal(t, inputs: inputs, actionsFirst: layout.tailDirection == .down)
+        case .more(let sessions): blocks = more(sessions, inputs: inputs, selection: selection)
+        case .usage(let limits): blocks = usage(limits, now: inputs.now)
+        case .searching: blocks = [block(.paragraph) { $0.spans = [text(L10n.t("looking…"))] }]
+        case .agent, .hidden: return nil
+        }
+        let slot = layout.cardSlot(index)
+        let anchor: [Double] = switch layout.tailDirection {
+        case .up: [slot.midX, slot.maxY]
+        case .down: [slot.midX, slot.minY]
+        case .leading: [slot.maxX, slot.midY]
+        case .trailing: [slot.minX, slot.midY]
+        }
+        let side: String = switch layout.tailDirection {
+        case .up: "up"
+        case .down: "down"
+        case .leading: "left"
+        case .trailing: "right"
+        }
+        return SceneCard(id: ring.id, anchor: anchor, side: side, width: Double(SidebarLayout.cardWidth), blocks: blocks, pinned: pinned)
+    }
+
+    /// "now", "4 min", "2 h", "3 d".
+    public static func ago(_ date: Date, now: Date = Date()) -> String {
+        let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
+        if minutes < 1 { return L10n.t("now") }
+        if minutes < 60 { return "\(minutes) min" }
+        if minutes < 60 * 24 { return "\(minutes / 60) h" }
+        return "\(minutes / 60 / 24) d"
+    }
+
+    /// When it renews, by the clock: "↻ 13:50 · 1h20" today, "↻ qui. 12:00 · 23h30"
+    /// within a day, "↻ qui. 12:00" further off; `short`: only how long within a day.
+    public static func renews(_ date: Date, short: Bool = false, now: Date = Date()) -> String {
+        let format = DateFormatter()
+        format.locale = L10n.locale
+        format.setLocalizedDateFormatFromTemplate(Calendar.current.isDateInToday(date) ? "HH:mm" : "EEE HH:mm")
+        let when = "↻ " + format.string(from: date)
+        let left = max(0, Int(date.timeIntervalSince(now) / 60))
+        guard left < 24 * 60 else { return when }
+        let howLong = left >= 60 ? "\(left / 60)h\(String(format: "%02d", left % 60))" : "\(left) min"
+        return short ? "↻ " + howLong : when + " · " + howLong
+    }
+
+    static func stateColor(_ state: AgentTerminal.State) -> RGBA {
+        switch state {
+        case .waiting: SidebarLook.red
+        case .working, .shell: SidebarLook.paper
+        case .listening: SidebarLook.secondary
+        case .idle: SidebarLook.ringTrack
+        }
+    }
+
+    // MARK: A session
+
+    static func terminal(_ t: AgentTerminal, inputs: SidebarInputs, actionsFirst: Bool) -> [CardBlock] {
+        let brand = SidebarLook.brand(t.agent)
+        let destination = inputs.destination == t.id
+        var blocks: [CardBlock] = []
+        let actions = sessionActions(t, destination: destination, inputs: inputs)
+        if actionsFirst { blocks += actions + [block(.hairline)] }
+        let project = URL(filePath: t.worktree).lastPathComponent
+            .replacingOccurrences(of: #"^\d+[_\-. ]+"#, with: "", options: .regularExpression)
+        blocks.append(block(.header) {
+            $0.agent = t.agent.rawValue
+            $0.fill = brand.fill
+            $0.glyph = brand.glyph
+            $0.lines = [
+                [text(t.name, SidebarLook.paper, size: title, weight: 600)],
+                [text(t.agent.displayName, brand.fill == SidebarLook.white ? SidebarLook.secondary : brand.fill, weight: 600)],
+                [text([project, t.branch, t.orcaHandle != nil ? "\(L10n.t("in")) Orca" : nil].compactMap { $0 }.joined(separator: " · "))],
+            ]
+        })
+        blocks.append(block(.hairline))
+        blocks.append(block(.row) {
+            $0.color = stateColor(t.state)
+            $0.spans = [text(SidebarComposer.stateWord(t.state), SidebarLook.paper, weight: 600)]
+            $0.trailing = t.updatedAt.map { [text(ago($0, now: inputs.now))] }
+        })
+        if let message = t.lastMessage {
+            blocks.append(block(.paragraph) {
+                $0.spans = [text(message.replacingOccurrences(of: "**", with: ""))]
+                $0.maxLines = 4
+            })
+        }
+        if !t.pendingComments.isEmpty {
+            blocks.append(block(.hairline))
+            if t.undelivered == 0 {
+                // Already with the agent: one line; a click opens them in its History.
+                blocks.append(block(.action) {
+                    $0.icon = "tray"
+                    $0.spans = [text("\(t.pending) \(L10n.t("with the agent"))", SidebarLook.paper, weight: 600)]
+                    $0.action = "queue|" + t.id
+                })
+                for comment in t.pendingComments {
+                    blocks.append(block(.item) {
+                        $0.color = inputs.selection.number(of: t.id).map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: t.id)
+                        $0.spans = [text(comment)]
+                        $0.maxLines = 2
+                    })
+                }
+            } else {
+                blocks.append(block(.row) {
+                    $0.spans = [text(L10n.t("Pending"), SidebarLook.paper, weight: 600)]
+                    $0.trailing = [text("\(t.pending)")]
+                })
+                for comment in t.pendingComments {
+                    blocks.append(block(.item) {
+                        $0.color = SidebarLook.red
+                        $0.spans = [text(comment, SidebarLook.paper)]
+                        $0.maxLines = 2
+                    })
+                }
+                blocks.append(block(.button) {
+                    $0.icon = "send"
+                    $0.spans = [text(L10n.t("Send to the terminal now"), SidebarLook.paper, weight: 600)]
+                    $0.fill = inputs.selection.number(of: t.id).map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: t.id)
+                    $0.action = "deliver|" + t.id
+                })
+            }
+        }
+        if !actionsFirst { blocks += [block(.hairline)] + actions }
+        return blocks
+    }
+
+    static func sessionActions(_ t: AgentTerminal, destination: Bool, inputs: SidebarInputs) -> [CardBlock] {
+        var list: [CardBlock] = [
+            block(.action) {
+                $0.icon = "viewfinder"
+                $0.spans = [text(L10n.t("Mark the screen for this"))]
+                $0.keys = inputs.markKeys
+                $0.action = "mark|" + t.id
+            },
+            block(.action) {
+                $0.icon = destination ? "check" : "scope"
+                $0.spans = [text(L10n.t(destination ? "Marks go here" : "Send marks here"), destination ? SidebarLook.paper : SidebarLook.secondary)]
+                $0.action = "term|" + t.id
+            },
+            block(.action) {
+                $0.icon = "history"
+                $0.spans = [text(L10n.t("History of this session"))]
+                $0.keys = inputs.historyKeys
+                $0.action = "history|" + t.id
+            },
+        ]
+        list.append(block(.action) {
+            $0.icon = "eye.slash"
+            $0.spans = [text(L10n.t("Hide this session"))]
+            $0.action = "hide|" + t.id
+        })
+        return list
+    }
+
+    // MARK: The "+N" drawer
+
+    static func more(_ sessions: [AgentTerminal], inputs: SidebarInputs, selection: RingSelection) -> [CardBlock] {
+        var blocks: [CardBlock] = [
+            block(.paragraph) { $0.spans = [text("\(sessions.count) \(L10n.t("more terminals"))", SidebarLook.paper, size: title, weight: 600)] },
+            block(.hairline),
+        ]
+        // The quiet ones first; the ones you hid apart, under their own title.
+        let byYou = sessions.filter { inputs.preferences.hiddenTerminals.contains($0.id) }
+        let quiet = sessions.filter { t in !byYou.contains { $0.id == t.id } }
+        let room = max(3, Int((Double(SidebarLayout.cardMaxHeight) - 2 * Double(SidebarLayout.cardPadding) - 130) / 52))
+        let shownQuiet = Array(quiet.prefix(room))
+        let shownByYou = Array(byYou.prefix(max(0, room - shownQuiet.count)))
+        blocks += shownQuiet.map { session($0, inputs: inputs, selection: selection, hidden: false) }
+        if !shownByYou.isEmpty {
+            if !shownQuiet.isEmpty { blocks.append(block(.hairline)) }
+            blocks.append(block(.title) { $0.spans = [text(L10n.t("Hidden sessions"), weight: 600)] })
+            blocks += shownByYou.map { session($0, inputs: inputs, selection: selection, hidden: true) }
+        }
+        let left = sessions.count - shownQuiet.count - shownByYou.count
+        if left > 0 {
+            blocks.append(block(.paragraph) { $0.spans = [text(L10n.t("+{n} more").replacingOccurrences(of: "{n}", with: "\(left)"))] })
+        }
+        blocks.append(block(.hairline))
+        blocks.append(block(.action) {
+            $0.icon = "history"
+            $0.spans = [text(L10n.t("This week's sessions…"), weight: 600)]
+            $0.action = "history|@sessions"
+        })
+        return blocks
+    }
+
+    static func session(_ t: AgentTerminal, inputs: SidebarInputs, selection: RingSelection, hidden: Bool) -> CardBlock {
+        block(.item) {
+            $0.agent = t.agent.rawValue
+            $0.color = t.state == .waiting ? SidebarLook.red : selection.number(of: t.id).map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: t.id)
+            let state: String? = switch t.state {
+            case .waiting, .working, .shell: SidebarComposer.stateWord(t.state)
+            case .listening, .idle: nil
+            }
+            let project = URL(filePath: t.worktree).lastPathComponent
+            $0.lines = [
+                [text(t.name, inputs.destination == t.id ? SidebarLook.paper : SidebarLook.paper, weight: inputs.destination == t.id ? 700 : 600)],
+                [text([state, project, t.updatedAt.map { ago($0, now: inputs.now) }].compactMap { $0 }.joined(separator: " · "))],
+            ]
+            $0.action = (hidden ? "unhide|" : "term|") + t.id
+            $0.trailingIcon = hidden ? "eye" : nil
+        }
+    }
+
+    // MARK: An AI's limits
+
+    static func usage(_ limits: UsageLimits, now: Date) -> [CardBlock] {
+        var blocks: [CardBlock] = [block(.header) {
+            $0.agent = limits.agent.rawValue
+            $0.glyph = SidebarLook.paper
+            $0.lines = [[text(limits.agent.displayName, SidebarLook.paper, size: title, weight: 600)]]
+            $0.trailing = limits.updated > .distantPast ? [text(ago(limits.updated, now: now))] : nil
+            $0.small = true
+        }]
+        if limits.week == nil, limits.fiveHour == nil, limits.month == nil {
+            blocks.append(block(.paragraph) {
+                $0.spans = [text(L10n.t(limits.agent == .claude
+                    ? "Its numbers show once Claude reports them: send a message in the Claude app or Claude Code."
+                    : "Its numbers show once Codex reports them: send a message in Codex."))]
+            })
+        }
+        func limitBlock(_ title: String, _ limit: ClaudeStatus.Limit, length: TimeInterval) {
+            blocks.append(block(.row) {
+                $0.spans = [text(title, SidebarLook.paper, weight: 600)]
+                $0.trailing = limit.resets.map { [text(renews($0, now: now))] }
+            })
+            blocks.append(block(.bar) {
+                $0.value = Double(limit.percent) / 100
+                $0.color = SidebarLook.band(limit.percent)
+            })
+            var line = [text("\(limit.percent)% \(L10n.t("used")) · \(max(0, 100 - limit.percent))% \(L10n.t("left"))", SidebarLook.paper)]
+            if let resets = limit.resets, resets.timeIntervalSince(now) > 0 {
+                let gone = 1 - min(resets.timeIntervalSince(now) / length, 1)
+                let pace = (Double(min(limit.percent, 100)) / 100 - gone) * 100
+                if abs(pace) >= 1 {
+                    line.append(text(" · \(Int(abs(pace).rounded()))% " + L10n.t(pace > 0 ? "over the pace" : "under the pace"),
+                                     pace > 0 ? SidebarLook.red : SidebarLook.secondary))
+                }
+            }
+            blocks.append(block(.paragraph) {
+                $0.spans = line
+                $0.maxLines = 1
+            })
+        }
+        if let week = limits.week { limitBlock(L10n.t("Week"), week, length: 7 * 24 * 3600) }
+        if let five = limits.fiveHour { limitBlock(L10n.t("5-hour session"), five, length: 5 * 3600) }
+        if let month = limits.month { limitBlock(L10n.t("Month"), month, length: 30 * 24 * 3600) }
+        if let week = limits.week, let pace = UsageLimits.pace(of: week, now: now), let resets = week.resets {
+            // Today's allowance so far ends at the end of today's seventh of the week.
+            let day: TimeInterval = 24 * 3600
+            let start = resets.addingTimeInterval(-7 * day)
+            let index = min(6, Int(min(max(now.timeIntervalSince(start), 0), 7 * day) / day))
+            let ends = index == 6 ? resets : start.addingTimeInterval(Double(index + 1) * day)
+            blocks.append(block(.row) {
+                $0.spans = [text(L10n.t("Pace"), SidebarLook.paper, weight: 600)]
+                $0.trailing = [text(renews(ends, now: now))]
+            })
+            blocks.append(block(.bar) {
+                $0.value = Double(pace) / 100
+                $0.color = SidebarLook.band(.today, pace)
+            })
+            blocks.append(block(.paragraph) {
+                $0.spans = [text("\(pace)% \(L10n.t("of an even week's pace so far (under 100% is on track)"))",
+                                 pace > 100 ? SidebarLook.red : SidebarLook.secondary)]
+                $0.maxLines = 1
+            })
+        }
+        return blocks
+    }
+}

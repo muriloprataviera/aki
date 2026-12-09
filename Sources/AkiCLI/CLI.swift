@@ -219,6 +219,10 @@ public enum CLI {
             }
             print("\(entries.count) conversations in 7 days (\(String(format: "%.2f", Date().timeIntervalSince(started))) s)")
 
+        case "sidebar":
+            // The bar for a shell that isn't Swift: pointer in, what to draw out (SidebarHost).
+            await SidebarHost.run()
+
         case "limits":
             // For a shell that isn't Swift (Linux's GNOME extension): one ring per AI account, as
             // the Mac's sidebar shows it by default (the week in big, today's pace under it).
@@ -348,7 +352,7 @@ extension String {
 
 /// How an agent's terminal calls this very command: `aki` when that's what its PATH
 /// finds, else this binary's own path (quoted), as the Mac app does.
-private var selfCommand: String {
+var selfCommand: String {
     #if os(Linux)
     let me = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe")) ?? CommandLine.arguments[0]
     #else

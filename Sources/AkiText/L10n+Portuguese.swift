@@ -382,7 +382,7 @@ extension L10n {
         "Installed": "Instalados", "open": "aberto", "sessions": "sessões", "session": "sessão",
         "Double-click a ring to open that session's tab.": "Dois cliques num anel abrem a aba daquela sessão.",
         "Double-click a ring to bring this app forward.": "Dois cliques num anel trazem este app para frente.",
-        "Also running agents": "Também com agentes", "Open in terminal": "Abrir no terminal", "Show all": "Mostrar todas",
+        "Also running agents": "Também com agentes", "Open the folder": "Abrir a pasta", "Open in terminal": "Abrir no terminal", "Show all": "Mostrar todas",
         "waiting for you": "esperando você", "running a command": "rodando comando",
         "Last message": "Última mensagem", "Project": "Projeto", "Hide this session": "Ocultar esta sessão",
         "Send marks here": "Mandar marcações para cá",

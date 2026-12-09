@@ -183,6 +183,8 @@ public struct CardBlock: Codable, Equatable, Sendable {
         case item
         /// A bar `value` full (0–1), in `color`.
         case bar
+        /// A line you can click: an icon, the spans, a key at the right; does `action`.
+        case action
     }
 
     public var kind: Kind
@@ -198,6 +200,13 @@ public struct CardBlock: Codable, Equatable, Sendable {
     public var value: Double?
     /// The button is the main one (Aki's red) or a quiet one.
     public var primary: Bool?
+    /// One of Aki's icons at the start, and one at the end.
+    public var icon: String?
+    public var trailingIcon: String?
+    /// The shortcut shown as a key at the right.
+    public var keys: String?
+    /// A smaller header (the badge's mark alone, no disc).
+    public var small: Bool?
 
     public init(_ kind: Kind) { self.kind = kind }
 }
