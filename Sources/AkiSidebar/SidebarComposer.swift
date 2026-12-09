@@ -151,6 +151,11 @@ public struct SidebarPointer: Equatable, Sendable {
     /// The bar is being moved by its grip, or resized.
     public var dragging = false
     public var resizing = false
+    /// Sessions that just received marks (their rings pulse), whose agent just finished
+    /// every mark (a ✓ pops on them), and the one being opened ("Opening…").
+    public var flashed: Set<String> = []
+    public var finished: Set<String> = []
+    public var jumping: String?
 
     public init() {}
 }
@@ -374,9 +379,14 @@ private struct Builder {
         let track = Double(SidebarLayout.trackStroke) * s
         let progress = Double(SidebarLayout.progressStroke) * s
         let inner = ringSize / 2 - track / 2
-        var destination = false
-        if case .terminal(let t) = ring { destination = inputs.destination == t.id }
-        let scale = hovered ? (destination ? 1.16 : 1.08) : destination ? 1.1 : 1
+        var destination = false, flashed = false, launching = false
+        if case .terminal(let t) = ring {
+            destination = inputs.destination == t.id
+            flashed = pointer.flashed.contains(t.id)
+            launching = pointer.jumping == t.id
+        }
+        // Opening it, or marks just in: bigger for a beat, glowing in its colour.
+        let scale = launching ? 1.3 : flashed ? 1.22 : hovered ? (destination ? 1.16 : 1.08) : destination ? 1.1 : 1
         let pivot = [Double(c.x), Double(c.y)]
         func scaled(_ shape: SceneShape) -> SceneShape {
             var shape = shape
@@ -462,7 +472,56 @@ private struct Builder {
                 ], spacing: 0)
             }
         case .terminal(let t):
+            if flashed || launching {
+                let hue = selection.number(of: t.id).map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: t.id)
+                add(scaled(shape(id + ".glow", .circle, c.x, c.y) {
+                    $0.r = ringSize / 2
+                    $0.fill = hue.opacity(0.9)
+                    $0.shadow = SceneShadow(color: hue.opacity(0.9), radius: launching ? 16 : 10)
+                    $0.z = -1
+                }))
+            }
             terminalRing(t, id: id, c: c, inner: inner, track: track, progress: progress, scaled: scaled)
+            // Counting down to the send: an arc that runs out around the ring.
+            if let wait = inputs.deliverAt[t.id] {
+                add(scaled(shape(id + ".countdown", .arc, c.x, c.y) {
+                    $0.r = ringSize / 2 + px(10)
+                    $0.from = -90
+                    $0.to = 270
+                    $0.stroke = SidebarLook.paper
+                    $0.lineWidth = px(2.5)
+                    $0.motion = .drain(wait.start, wait.end)
+                }))
+            }
+            // The agent finished every mark: a ✓ pops on the ring.
+            if pointer.finished.contains(t.id) {
+                add(shape(id + ".finished", .icon, c.x, c.y) {
+                    $0.icon = "checkmark.done"
+                    $0.size = px(18) * 1.15
+                    $0.motion = .pop
+                    $0.z = 3
+                })
+            }
+            // "Opening…": a pill beside it, away from the screen's edge.
+            if launching {
+                let hue = selection.number(of: t.id).map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: t.id)
+                let cell = layout.cellCenter(i)
+                let away = Double(layout.depth) / 2 + px(26)
+                add(shape(id + ".opening", .pill, cell.x - layout.towardEdge.dx * away, cell.y - layout.towardEdge.dy * away) {
+                    $0.anchor = "center"
+                    $0.icon = "dot"
+                    $0.color = hue
+                    $0.size = px(6)
+                    $0.spans = [SceneSpan(L10n.t("Opening…"), size: px(11), weight: 600, color: SidebarLook.paper)]
+                    $0.fill = SidebarLook.ink
+                    $0.stroke = hue.opacity(0.8)
+                    $0.lineWidth = 1
+                    $0.shadow = SceneShadow(color: hue.opacity(0.5), radius: 8)
+                    $0.padding = [px(4), px(8), px(19)]
+                    $0.spacing = px(5)
+                    $0.z = 10
+                })
+            }
             if t.pending > 0 { toDo(t.pending, id: id, c: c, scaled: scaled) }
             let number = selection.number(of: t.id).map { "\($0) " } ?? ""
             let size = Double(SidebarLayout.labelFont) * s

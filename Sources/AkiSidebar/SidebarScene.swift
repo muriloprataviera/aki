@@ -75,8 +75,17 @@ public struct SceneMotion: Codable, Equatable, Sendable {
     public var spin: Double?
     /// Opacity from `high` to `low` and back over `period` seconds.
     public var breathe: [Double]?
+    /// An arc running out between two times (seconds since 1970): full at the first, gone
+    /// at the second (the wait before marks go by themselves).
+    public var drain: [Double]?
+    /// Comes in growing from small with a bounce (a ✓ popping on a ring).
+    public var pop: Bool?
 
     public static func spin(_ period: Double) -> SceneMotion { SceneMotion(spin: period, breathe: nil) }
+    public static func drain(_ start: Date, _ end: Date) -> SceneMotion {
+        SceneMotion(drain: [start.timeIntervalSince1970, end.timeIntervalSince1970])
+    }
+    public static let pop = SceneMotion(pop: true)
     public static func breathe(low: Double, high: Double, period: Double) -> SceneMotion {
         SceneMotion(spin: nil, breathe: [low, high, period])
     }

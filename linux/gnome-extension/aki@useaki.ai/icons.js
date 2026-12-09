@@ -292,6 +292,22 @@ const ICONS = {
         cr.lineTo(-0.22 * k, 0.36 * k);
         stroke(cr, k, 0.1);
     },
+    // Done: a green disc with a white check, glowing (its own colours).
+    'checkmark.done'(cr, k) {
+        for (let i = 4; i >= 1; i--) {
+            circle(cr, 0, 0, 0.46 * k + i * 0.08 * k);
+            cr.setSourceRGBA(0.2, 0.78, 0.35, 0.1);
+            cr.fill();
+        }
+        circle(cr, 0, 0, 0.46 * k);
+        cr.setSourceRGBA(0.2, 0.78, 0.35, 1);
+        cr.fill();
+        cr.moveTo(-0.2 * k, 0.02 * k);
+        cr.lineTo(-0.05 * k, 0.17 * k);
+        cr.lineTo(0.22 * k, -0.14 * k);
+        cr.setSourceRGBA(1, 1, 1, 1);
+        stroke(cr, k, 0.12);
+    },
     send(cr, k) {
         cr.moveTo(-0.42 * k, -0.36 * k);
         cr.lineTo(0.44 * k, 0);

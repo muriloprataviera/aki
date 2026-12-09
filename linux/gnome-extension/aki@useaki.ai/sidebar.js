@@ -135,11 +135,15 @@ function paintShape(cr, s) {
     }
     const finish = () => {
         if (s.shadow) {
+            // Soft: rings of the outline, wider and fainter outwards.
             cr.save();
             cr.translate(0, s.shadow.y ?? 0);
-            cr.setLineWidth((s.lineWidth ?? 0) + s.shadow.radius);
-            source(cr, s.shadow.color, alpha * 0.6);
-            cr.strokePreserve();
+            const steps = 6;
+            for (let i = steps; i >= 1; i--) {
+                cr.setLineWidth((s.lineWidth ?? 0) + 2 * s.shadow.radius * i / steps);
+                source(cr, s.shadow.color, alpha * 0.14);
+                cr.strokePreserve();
+            }
             cr.restore();
         }
         if (s.fill) {
@@ -164,12 +168,22 @@ function paintShape(cr, s) {
         cr.arc(s.x, s.y, s.r, 0, Math.PI * 2);
         finish();
         break;
-    case 'arc':
+    case 'arc': {
+        // (Running out with the clock: what's left of the wait.)
+        let to = s.to;
+        if (s.motion?.drain) {
+            const [start, end] = s.motion.drain;
+            const left = Math.max(0, Math.min(1, (end - Date.now() / 1000) / Math.max(0.1, end - start)));
+            if (left <= 0)
+                break;
+            to = s.from + (s.to - s.from) * left;
+        }
         cr.setLineCap(Cairo.LineCap.ROUND);
         cr.newSubPath();
-        cr.arc(s.x, s.y, s.r, s.from * Math.PI / 180, s.to * Math.PI / 180);
+        cr.arc(s.x, s.y, s.r, s.from * Math.PI / 180, to * Math.PI / 180);
         finish();
         break;
+    }
     case 'rect':
         roundedRect(cr, s.x, s.y, s.w, s.h, s.r ?? 0);
         finish();
@@ -1126,6 +1140,8 @@ export class Sidebar {
         for (const [id, entry] of this._motion) {
             const s = wanted.get(id);
             if (!s || still(s) !== entry.json) {
+                if (entry.ticker)
+                    GLib.source_remove(entry.ticker);
                 entry.actor.destroy();
                 this._motion.delete(id);
             } else if ((s.scale ?? 1) !== entry.scale) {
@@ -1165,7 +1181,23 @@ export class Sidebar {
             }
             const scale = full.scale ?? 1;
             actor.set_scale(scale, scale);
-            this._motion.set(id, {actor, json: still(full), scale});
+            const entry = {actor, json: still(full), scale, ticker: 0};
+            if (s.motion.drain) {
+                // Repainted 15 times a second until the wait is over.
+                entry.ticker = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 66, () => {
+                    actor.queue_repaint();
+                    if (Date.now() / 1000 < s.motion.drain[1])
+                        return GLib.SOURCE_CONTINUE;
+                    entry.ticker = 0;
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
+            if (s.motion.pop && !reduceMotion()) {
+                actor.set_scale(0.3 * scale, 0.3 * scale);
+                actor.opacity = 0;
+                actor.ease({scale_x: scale, scale_y: scale, opacity: 255, duration: 350, mode: Clutter.AnimationMode.EASE_OUT_BACK});
+            }
+            this._motion.set(id, entry);
         }
     }
 

@@ -357,6 +357,8 @@ enum SidebarHost {
         if message["menuClosed"] != nil { session.menuClosed() }
         // New marks saved by the shell: they go to their sessions after the wait.
         if let ids = message["deliverLater"] as? [String] {
+            // The bar opens a moment and their rings pulse (the Mac's showDelivery).
+            session.flash(ids)
             let prefs = session.inputs.preferences
             Task { await courier.later(ids, auto: prefs.autoDeliver, wait: Double(prefs.waitIdleSeconds)) }
         }

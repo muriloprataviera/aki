@@ -57,6 +57,11 @@ public final class SidebarSession {
     private var lastClick: (index: Int, at: Date)?
     private var lastCardClick: (key: String, at: Date)?
     private var jumpingUntil: Date?
+    /// The pulse on rings that just received marks, and the fold after it.
+    private var flashUntil: Date?
+    private var flashFoldAt: Date?
+    /// Each ✓'s end.
+    private var finishedUntil: [String: Date] = [:]
     /// Where a press on the grip or the resize corner began (screen coordinates: the
     /// bar itself moves during the drag).
     private var press: (screen: CGPoint, orb: SidebarPointer.Orb?)?
@@ -73,6 +78,19 @@ public final class SidebarSession {
         if inputs.preferences.visibility == .alwaysShow { pointer.expanded = true }
     }
 
+    /// Marks moved away from these sessions (until when it's known): emptied, not finished.
+    private var movedFrom: [String: Date] = [:]
+
+    /// Marks just went to these sessions: the bar opens a moment and their rings pulse
+    /// (the Mac's showDelivery).
+    public func flash(_ ids: [String], now: Date = Date()) {
+        guard inputs.preferences.visibility != .hidden, !ids.isEmpty else { return }
+        pointer.flashed = Set(ids)
+        pointer.expanded = true
+        flashUntil = now.addingTimeInterval(1.4)
+        flashFoldAt = now.addingTimeInterval(2.6)
+    }
+
     /// The menu went away (picked from or dismissed).
     public func menuClosed() {
         menuOpen = false
@@ -84,7 +102,18 @@ public final class SidebarSession {
     /// New data (sessions, limits, settings, the screen…).
     public func update(_ change: (inout SidebarInputs) -> Void) {
         let before = rings.map(\.id)
+        let pendingBefore = Dictionary(inputs.terminals.map { ($0.id, $0.pending) }, uniquingKeysWith: { a, _ in a })
         change(&inputs)
+        // Every mark of a session resolved by its agent: a ✓ on its ring for a moment.
+        // (Not when they were moved elsewhere: the target gets them.)
+        if inputs.loaded {
+            let now = Date()
+            for t in inputs.terminals where t.pending == 0 && (pendingBefore[t.id] ?? 0) > 0 && (movedFrom[t.id] ?? .distantPast) < now {
+                pointer.finished.insert(t.id)
+                finishedUntil[t.id] = now.addingTimeInterval(2.5)
+            }
+            movedFrom = movedFrom.filter { $0.value >= now }
+        }
         inputs.place()
         relayout()
         // The rings moved: what's under the pointer is found again.
@@ -288,6 +317,7 @@ public final class SidebarSession {
                                       at: lastScreen.map { [Double($0.x), Double($0.y)] })]
             }
             // Its marks to another session (the core moves them; the rings follow).
+            if let source = arg.split(separator: "|").first { movedFrom[String(source)] = Date().addingTimeInterval(15) }
             return [SidebarAction("move", id: arg)]
         case "usagedetails":
             // The rest (models, projects, all time) lives in Settings → Usage.
@@ -329,13 +359,28 @@ public final class SidebarSession {
         }
         if let at = jumpingUntil, now >= at {
             jumpingUntil = nil
+            pointer.jumping = nil
             if inputs.preferences.visibility != .alwaysShow { fold() }
+        }
+        if let at = flashUntil, now >= at {
+            flashUntil = nil
+            pointer.flashed = []
+        }
+        if let at = flashFoldAt, now >= at {
+            flashFoldAt = nil
+            // Folds back unless you came to it meanwhile.
+            if !pointer.inside, pointer.pinned == nil, inputs.preferences.visibility != .alwaysShow { fold() }
+        }
+        for (id, at) in finishedUntil where now >= at {
+            finishedUntil[id] = nil
+            pointer.finished.remove(id)
         }
     }
 
     /// When `tick` has something to do next.
     public var nextDeadline: Date? {
-        [unhoverAt, aimAt, pinLetGoAt, foldAt, jumpingUntil].compactMap { $0 }.min()
+        ([unhoverAt, aimAt, pinLetGoAt, foldAt, jumpingUntil, flashUntil, flashFoldAt] + finishedUntil.values.map { Optional($0) })
+            .compactMap { $0 }.min()
     }
 
     public var scene: SidebarScene { SidebarComposer.scene(inputs, effectivePointer) }
@@ -525,6 +570,7 @@ public final class SidebarSession {
             if isDouble {
                 pointer.pinned = nil
                 pointer.hovered = nil
+                pointer.jumping = terminal.id
                 jumpingUntil = now.addingTimeInterval(0.7)
                 return [SidebarAction("open", id: terminal.id)]
             }
