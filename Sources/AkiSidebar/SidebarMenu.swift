@@ -36,9 +36,25 @@ extension SidebarSession {
             items.append(.header(t.name))
             items.append(.item(L10n.t("Send marks here"), "term|" + t.id, checked: inputs.destination == t.id))
             items.append(.item(L10n.t("Open in terminal"), "open|" + t.id))
+            let project = SidebarProjects.key(of: t)
+            let label = SidebarProjects.label(project, given: inputs.preferences.projectNames, worktree: t.worktree)
+            items.append(.item("\(L10n.t("Rename project")) “\(label)”…", "rename|" + project))
             items.append(.item(L10n.t("Hide this session"), "hide|" + t.id))
             items.append(.item(L10n.t("Open the folder"), "folder|" + t.id))
             items.append(.item(L10n.t("Copy Path"), "copy|" + t.id))
+            let others = inputs.allTerminals.filter { $0.id != t.id }
+            if t.pending > 0, !others.isEmpty {
+                // Its queue, handed to another session (numbered as on the rings).
+                let selection = inputs.selection
+                var sub: [SidebarMenuItem] = []
+                for (i, other) in others.enumerated() {
+                    let number = selection.number(of: other.id)
+                    if number == nil, i > 0, selection.number(of: others[i - 1].id) != nil { sub.append(.separator) }
+                    let title = number.map { "\($0)  \(other.name)" } ?? "\(other.name) — \(URL(filePath: other.worktree).lastPathComponent)"
+                    sub.append(.item(title, "move|\(t.id)|\(other.id)"))
+                }
+                items.append(.sub("\(L10n.t("Move marks to")) (\(t.pending))", sub))
+            }
             if t.pending > 0 {
                 items.append(.item("\(L10n.t("Mark as Resolved")) (\(t.pending))", "resolve|" + t.id))
             }
@@ -62,6 +78,7 @@ extension SidebarSession {
             items.append(.item(L10n.t("Hide this ring"), "hideusage|" + agent.rawValue))
             items.append(.separator)
             items.append(.item(L10n.t("Search again"), "refresh"))
+            items.append(.item(L10n.t("What Aki found…"), "found"))
             items.append(.separator)
             items.append(.sub("Aki", general()))
         } else {
@@ -87,12 +104,22 @@ extension SidebarSession {
         }
         if !p.hiddenUsage.isEmpty { items.append(.separator) }
         items.append(.item(L10n.t("Keep open"), "keep", checked: p.visibility == .alwaysShow))
+        // More than one display: which one the bar lives on.
+        if inputs.monitors.count > 1 {
+            let current = inputs.monitors.first { $0.id == p.sidebarScreen } ?? inputs.monitors.first
+            items.append(.sub(L10n.t("Screen"), inputs.monitors.enumerated().map { i, m in
+                let twin = inputs.monitors.filter { $0.name == m.name }.count > 1
+                return .item(twin ? "\(m.name) (\(i + 1))" : m.name, "screen|" + m.id, checked: m.id == current?.id)
+            }))
+        }
         items.append(.item(L10n.t("Show projects"), "projects", checked: p.showProjects))
         items.append(.item(L10n.t("Hide the sidebar"), "hidebar"))
         items.append(.separator)
         items.append(.item(L10n.t("Refresh now"), "refresh"))
         items.append(.item([L10n.t("History"), inputs.historyKeys].compactMap { $0 }.joined(separator: "   "), "history|"))
         items.append(.item(L10n.t("Settings…"), "settings"))
+        items.append(.separator)
+        items.append(.item(L10n.t("Quit Aki"), "quit"))
         return items
     }
 }

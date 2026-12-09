@@ -14,6 +14,7 @@ import PangoCairo from 'gi://PangoCairo';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {_} from './aki.js';
@@ -759,12 +760,54 @@ export class Sidebar {
         }
     }
 
+    /** Every display (the main one first): the core puts the bar on the one chosen. */
     _sendScreen() {
-        const monitor = Main.layoutManager.primaryMonitor;
-        if (!monitor)
+        const layout = Main.layoutManager;
+        if (!layout.primaryMonitor)
             return;
-        const work = Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
-        this._send({screen: [monitor.x, monitor.y, monitor.width, monitor.height], work: [work.x, work.y, work.width, work.height]});
+        // Their names and connectors, as Settings → Displays shows them.
+        const named = {};
+        try {
+            for (const m of global.backend.get_monitor_manager().get_monitors()) {
+                const logical = m.get_logical_monitor?.();
+                const r = logical?.get_layout?.();
+                if (r)
+                    named[`${r.x},${r.y}`] = {id: m.get_connector(), name: m.get_display_name()};
+            }
+        } catch (e) {
+            // An older GNOME: numbered.
+        }
+        const order = [layout.primaryIndex, ...layout.monitors.map((_m, i) => i).filter(i => i !== layout.primaryIndex)];
+        const monitors = order.map(i => {
+            const m = layout.monitors[i];
+            const work = layout.getWorkAreaForMonitor(i);
+            const n = named[`${m.x},${m.y}`];
+            return {
+                id: n?.id ?? `monitor-${i}`, name: n?.name ?? `${_('Screen')} ${i + 1}`,
+                screen: [m.x, m.y, m.width, m.height], work: [work.x, work.y, work.width, work.height],
+            };
+        });
+        this._send({monitors});
+    }
+
+    /** Renaming a project: a small field over the screen; empty puts its own name back. */
+    _rename(key, current) {
+        const dialog = new ModalDialog.ModalDialog({destroyOnClose: true});
+        dialog.contentLayout.add_child(new St.Label({text: _('Rename project'), style: 'font-weight: bold; padding-bottom: 8px;'}));
+        const entry = new St.Entry({text: current ?? '', can_focus: true, style: 'min-width: 260px;'});
+        dialog.contentLayout.add_child(entry);
+        const save = () => {
+            this.perform(`projectname|${key}|${entry.get_text()}`);
+            dialog.close();
+        };
+        entry.clutter_text.connect('activate', save);
+        dialog.setButtons([
+            {label: _('Cancel'), action: () => dialog.close(), key: Clutter.KEY_Escape},
+            {label: _('Save'), action: save, default: true},
+        ]);
+        dialog.open();
+        entry.grab_key_focus();
+        entry.clutter_text.set_selection(0, -1);
     }
 
     /** The shortcut as the cards show it ("⇧ Super A"). */
@@ -1130,6 +1173,12 @@ export class Sidebar {
             break;
         case 'url':
             Gio.AppInfo.launch_default_for_uri(action.id, null);
+            break;
+        case 'rename':
+            this._rename(action.id, action.text);
+            break;
+        case 'quit':
+            this.onQuit?.();
             break;
         case 'open':
             Main.notify('Aki', _('Its terminal isn’t open in Orca.'));

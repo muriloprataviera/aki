@@ -12,6 +12,8 @@ public struct SidebarPreferences: Equatable, Sendable {
     public var content: SidebarContent = .both
     public var showProjects = true
     public var projectNames: [String: String] = [:]
+    /// The display the bar lives on (its id; nil: the main one).
+    public var sidebarScreen: String?
     public var ringMode: RingMode = .terminals
     public var maxTerminals = 10
     public var minTerminals = 3
@@ -69,6 +71,7 @@ public struct SidebarPreferences: Equatable, Sendable {
         public static let content = "sidebarContent"
         public static let showProjects = "showProjects"
         public static let projectNames = "projectNames"
+        public static let sidebarScreen = "sidebarScreen"
         public static let ringMode = "ringMode"
         public static let maxTerminals = "maxTerminals"
         public static let minTerminals = "minTerminals"
@@ -103,6 +106,7 @@ public struct SidebarPreferences: Equatable, Sendable {
         p.content = value(Key.content, p.content)
         p.showProjects = defaults.object(forKey: Key.showProjects) as? Bool ?? true
         p.projectNames = defaults.dictionary(forKey: Key.projectNames) as? [String: String] ?? [:]
+        p.sidebarScreen = defaults.string(forKey: Key.sidebarScreen)
         p.ringMode = value(Key.ringMode, p.ringMode)
         p.maxTerminals = defaults.object(forKey: Key.maxTerminals) as? Int ?? 10
         p.minTerminals = defaults.object(forKey: Key.minTerminals) as? Int ?? 3
@@ -130,6 +134,7 @@ public struct SidebarPreferences: Equatable, Sendable {
         if content != old.content { defaults.set(content.rawValue, forKey: Key.content) }
         if showProjects != old.showProjects { defaults.set(showProjects, forKey: Key.showProjects) }
         if projectNames != old.projectNames { defaults.set(projectNames, forKey: Key.projectNames) }
+        if sidebarScreen != old.sidebarScreen { defaults.set(sidebarScreen, forKey: Key.sidebarScreen) }
         if ringMode != old.ringMode { defaults.set(ringMode.rawValue, forKey: Key.ringMode) }
         if maxTerminals != old.maxTerminals { defaults.set(maxTerminals, forKey: Key.maxTerminals) }
         if minTerminals != old.minTerminals { defaults.set(minTerminals, forKey: Key.minTerminals) }

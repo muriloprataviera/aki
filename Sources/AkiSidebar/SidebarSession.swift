@@ -85,6 +85,7 @@ public final class SidebarSession {
     public func update(_ change: (inout SidebarInputs) -> Void) {
         let before = rings.map(\.id)
         change(&inputs)
+        inputs.place()
         relayout()
         // The rings moved: what's under the pointer is found again.
         if rings.map(\.id) != before {
@@ -242,6 +243,24 @@ public final class SidebarSession {
             prefs.hiddenUsage.remove(arg)
         case "settings":
             return [SidebarAction("settings")]
+        case "rename":
+            // The shell asks for the name (its own field), then sends "projectname".
+            return [SidebarAction("rename", id: arg, text: SidebarProjects.label(arg, given: prefs.projectNames,
+                worktree: inputs.terminals.first { SidebarProjects.key(of: $0) == arg }?.worktree))]
+        case "projectname":
+            let parts = arg.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { return [] }
+            let name = parts[1].trimmingCharacters(in: .whitespaces)
+            if name.isEmpty { prefs.projectNames[parts[0]] = nil } else { prefs.projectNames[parts[0]] = name }
+        case "screen":
+            prefs.sidebarScreen = arg
+        case "found":
+            return [SidebarAction("settings", id: "agents")]
+        case "quit":
+            return [SidebarAction("quit")]
+        case "move":
+            // Its marks to another session (the core moves them; the rings follow).
+            return [SidebarAction("move", id: arg)]
         case "usagedetails":
             // The rest (models, projects, all time) lives in Settings → Usage.
             return [SidebarAction("settings", id: "usage")]

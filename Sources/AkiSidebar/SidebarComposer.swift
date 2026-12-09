@@ -32,6 +32,28 @@ public struct SidebarInputs: Sendable {
     /// coordinates, y down): the bar sits beside a dock or panel kept on its edge.
     public var screen = SceneRect(x: 0, y: 0, w: 1920, h: 1080)
     public var workArea = SceneRect(x: 0, y: 0, w: 1920, h: 1080)
+    /// Every display, as the shell lists them (the main one first); the bar takes the one
+    /// in its settings, else the first.
+    public var monitors: [SidebarMonitor] = [] {
+        didSet { place() }
+    }
+
+    /// The bar's screen: the chosen display's (when it's there), else the main one.
+    public mutating func place() {
+        guard let monitor = monitors.first(where: { $0.id == preferences.sidebarScreen }) ?? monitors.first else { return }
+        screen = monitor.screen
+        workArea = monitor.work
+    }
+
+    /// Every session of a tracked AI: those on the bar first, then the rest by name (for
+    /// moving marks anywhere).
+    public var allTerminals: [AgentTerminal] {
+        let visible = selection.visible
+        let ids = Set(visible.map(\.id))
+        let rest = terminals.filter { !ids.contains($0.id) && preferences.ringSettings.tracks($0.agent) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return visible + rest
+    }
     /// The keys that open marking and the History, as the shell shows them.
     public var markKeys = "⇧ Super A"
     public var historyKeys: String?
@@ -69,6 +91,20 @@ public struct SidebarInputs: Sendable {
             return (shown.isEmpty && !preferences.showSessions ? tracked : shown).map(Ring.usage)
         }()
         return (preferences.showSessions ? sessions + (searching ? [.searching] : []) : []) + usageRings
+    }
+}
+
+/// A display: its id and name, the whole screen and the part windows may use.
+public struct SidebarMonitor: Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var screen: SceneRect
+    public var work: SceneRect
+    public init(id: String, name: String, screen: SceneRect, work: SceneRect) {
+        self.id = id
+        self.name = name
+        self.screen = screen
+        self.work = work
     }
 }
 

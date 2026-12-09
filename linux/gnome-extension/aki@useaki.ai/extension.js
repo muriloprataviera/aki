@@ -56,6 +56,8 @@ export default class AkiExtension extends Extension {
             this._sidebar = new Sidebar(this._aki, this._marking, this._settings);
             this._sidebar.onHistory = () => Main.notify('Aki', _('History'));
             this._sidebar.onSettings = () => this.openPreferences();
+            // "Quit Aki": the extension turns itself off (Extensions brings it back).
+            this._sidebar.onQuit = () => Main.extensionManager.disableExtension(this.uuid);
             if (this._testHooks) {
                 this._testHooks.sidebar = this._sidebar;
                 this._testHooks.indicator = this._indicator;

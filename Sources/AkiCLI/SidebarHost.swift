@@ -280,6 +280,16 @@ enum SidebarHost {
                 $0.workArea = work
             }
         }
+        if let list = message["monitors"] as? [[String: Any]] {
+            let monitors = list.compactMap { m -> SidebarMonitor? in
+                func r(_ key: String) -> SceneRect? {
+                    rect((m[key] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue })
+                }
+                guard let id = m["id"] as? String, let screen = r("screen") else { return nil }
+                return SidebarMonitor(id: id, name: m["name"] as? String ?? id, screen: screen, work: r("work") ?? screen)
+            }
+            session.update { $0.monitors = monitors }
+        }
         if let keys = message["keys"] as? [String: String] {
             session.update {
                 if let mark = keys["mark"] { $0.markKeys = mark }
@@ -333,6 +343,26 @@ enum SidebarHost {
                 }
             case "refresh":
                 changed()
+            case "move":
+                // Its marks to another session: they're that one's now, and go to it again.
+                let ids = (action.id ?? "").split(separator: "|").map(String.init)
+                guard ids.count == 2,
+                    let source = session.inputs.terminals.first(where: { $0.id == ids[0] }),
+                    let target = session.inputs.terminals.first(where: { $0.id == ids[1] }) else { break }
+                Task.detached {
+                    let pending = await store.list(.init(status: "pending")).annotations
+                    for mark in pending
+                    where mark["session_id"]?.string == source.id
+                        || (mark["session_id"] == nil && mark["worktree"]?.string == source.worktree)
+                    {
+                        _ = try? await store.update(mark.id, with: [
+                            "agent": .string(target.agent.rawValue), "session_name": .string(target.name), "terminal_app": .null,
+                            "session_id": .string(target.id), "worktree": .string(target.worktree),
+                            "delivered_at": .null, "read_at": .null,
+                        ])
+                    }
+                    changed()
+                }
             default:
                 forShell.append(action)
             }
