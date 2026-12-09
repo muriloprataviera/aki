@@ -17,7 +17,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-import {_} from './aki.js';
+import {_, shortcutText} from './aki.js';
 import {OPTICAL_SCALE, OUTLINES} from './glyphs.js';
 import {drawIcon} from './icons.js';
 
@@ -1085,18 +1085,7 @@ export class Sidebar {
 
     /** The shortcut as the cards show it ("⇧ Super A"). */
     _sendKeys() {
-        const accel = this._settings.get_strv('mark')[0] ?? '';
-        const parts = [];
-        if (/<Shift>/.test(accel))
-            parts.push('⇧');
-        if (/<Control>|<Primary>/.test(accel))
-            parts.push('Ctrl');
-        if (/<Alt>/.test(accel))
-            parts.push('Alt');
-        if (/<Super>/.test(accel))
-            parts.push('Super');
-        parts.push(accel.replace(/<[^>]+>/g, '').toUpperCase());
-        this._send({keys: {mark: parts.join(' ')}});
+        this._send({keys: {mark: shortcutText(this._settings)}});
     }
 
     /** A card's or the menu's action, by its key (SidebarSession.perform). */

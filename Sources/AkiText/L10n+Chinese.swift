@@ -342,7 +342,7 @@ extension L10n {
         "Pending marks always stay. Each mark has its folder, ~/.aki/marks/<day>/<code>/ (the picture and what was asked); pictures never pass the limit: the oldest no mark needs go first.": "待处理的标记始终保留。每个标记都有自己的文件夹 ~/.aki/marks/<日期>/<代码>/（图片和请求）；图片不会超过上限：没有标记需要的最旧图片先删除。",
         "marks saved in the queue": "个标记保存在队列中",
         "Sent": "已发送",
-        "on this Mac now": "当前在此 Mac 上",
+        "on this Mac now": "当前在此 Mac 上", "on this computer now": "当前在此电脑上",
         "Marking": "标记",
         "Click to write its comment": "点按以撰写评论",
         "Freeze the screen while marking": "标记时冻结屏幕",

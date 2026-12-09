@@ -10,7 +10,7 @@ import Shell from 'gi://Shell';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {Aki, _} from './aki.js';
+import {Aki, _, shortcutText} from './aki.js';
 import {Indicator} from './indicator.js';
 import {Marking} from './marking.js';
 import {Sidebar} from './sidebar.js';
@@ -42,6 +42,27 @@ const TEST_IFACE = `<node><interface name="ai.useaki.Aki.Test">
 </interface></node>`;
 
 export default class AkiExtension extends Extension {
+    /** History, its own window (history.js): one session's marks, the sessions tab, or all.
+     * A second call goes to the window already open. */
+    _openHistory(id) {
+        const aki = this._aki.path;
+        if (!aki) {
+            Main.notify('Aki', _('History'));
+            return;
+        }
+        const args = ['gjs', '-m', GLib.build_filenamev([this.path, 'history.js']), '--aki', aki,
+            '--mark-keys', shortcutText(this._settings)];
+        if (id === '@sessions')
+            args.push('--sessions');
+        else if (id)
+            args.push('--session', id);
+        try {
+            Gio.Subprocess.new(args, Gio.SubprocessFlags.NONE);
+        } catch (e) {
+            logError(e, 'Aki history');
+        }
+    }
+
     enable() {
         this._settings = this.getSettings();
         this._aki = new Aki(this._settings);
@@ -55,7 +76,7 @@ export default class AkiExtension extends Extension {
             this._indicator = new Indicator(this, this._marking);
             Main.panel.addToStatusArea(this.uuid, this._indicator);
             this._sidebar = new Sidebar(this._aki, this._marking, this._settings);
-            this._sidebar.onHistory = () => Main.notify('Aki', _('History'));
+            this._sidebar.onHistory = id => this._openHistory(id);
             this._sidebar.onSettings = () => this.openPreferences();
             // "Quit Aki": the extension turns itself off (Extensions brings it back).
             this._sidebar.onQuit = () => Main.extensionManager.disableExtension(this.uuid);

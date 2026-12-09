@@ -141,8 +141,9 @@ public enum MarkSave {
     /// Types each session's marks not delivered yet into its Orca tab and writes them
     /// down as delivered (as the Mac app does). A session asking you something is held:
     /// its marks are flagged and go once it stops asking (`deliverHeld`).
+    /// `all`: every mark still open goes again, even those typed once (History's send again).
     public static func deliver(to sessions: [String], store: AnnotationStore, aki: String,
-                               terminals known: [AgentTerminal]? = nil, home: AkiHome = .default) async -> Delivery {
+                               terminals known: [AgentTerminal]? = nil, home: AkiHome = .default, all: Bool = false) async -> Delivery {
         let pending = await store.list(.init(status: "pending")).annotations
         let terminals = known ?? AgentSessions.terminals(pending: pending)
         var result = Delivery()
@@ -155,8 +156,8 @@ public enum MarkSave {
             let pending = await store.list(.init(status: "pending")).annotations
             // Not delivered and not read yet (a mark the agent already read is never typed again).
             // (Nor one whose typing broke off midway: it may be in the box already.)
-            let open = pending.filter { $0["session_id"]?.string == id && $0["delivered_at"]?.string == nil
-                && $0["read_at"]?.string == nil && $0["delivery_failed"] != .bool(true) }
+            let open = pending.filter { $0["session_id"]?.string == id && (all || ($0["delivered_at"]?.string == nil
+                && $0["read_at"]?.string == nil && $0["delivery_failed"] != .bool(true))) }
             let ids = open.map(\.id)
             guard !ids.isEmpty else { continue }
             if terminal.state == .waiting {

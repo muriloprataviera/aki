@@ -1,4 +1,6 @@
 import AkiCore
+import AkiSidebar
+import AkiText
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -707,6 +709,44 @@ check(OrcaDelivery.draft(in: ["────", "❯ fix the header", "───�
         && OrcaDelivery.draft(in: ["────", "❯ ", "────"]) == nil
         && OrcaDelivery.draft(in: ["────", "❯ Try \"refactor\"", "────"]) == nil,
       "a draft in the agent's box is seen; an empty box or its suggestion isn't")
+
+// History: the window's model, the same for every system.
+let historyNow = Date()
+let historyISO = ISO8601DateFormatter()
+let historyMarks: [Annotation] = [
+    Annotation(["id": .string("h1"), "comment": .string("fix the title"), "status": .string("pending"),
+                "created_at": .string(historyISO.string(from: historyNow)), "session_id": .string("live"),
+                "agent": .string("claude"), "worktree": .string("/w/shop"), "selector": .string("h1")]),
+    Annotation(["id": .string("h2"), "comment": .string(""), "status": .string("completed"),
+                "created_at": .string(historyISO.string(from: historyNow.addingTimeInterval(-26 * 3600))),
+                "session_id": .string("gone"), "session_name": .string("Old one"), "agent": .string("codex"),
+                "worktree": .string("/w/site"), "delivered_at": .string(historyISO.string(from: historyNow))]),
+]
+let historyLive = AgentTerminal(id: "live", agent: .claude, name: "Shop", worktree: "/w/shop", orcaHandle: "t1")
+let historySelection = RingSelection(terminals: [historyLive], settings: .init(), selected: nil, now: historyNow)
+let historyFeed = HistoryFeed.build(annotations: historyMarks, terminals: [historyLive], selection: historySelection, now: historyNow)
+check(historyFeed.marks.map(\.id) == ["h1", "h2"] && historyFeed.marks[0].number == 1 && historyFeed.marks[0].canSend
+        && historyFeed.marks[0].terminal == "live" && historyFeed.marks[1].number == nil && historyFeed.marks[1].done
+        && historyFeed.marks[1].sessionName == "Old one" && historyFeed.marks[1].comment == L10n.t("(no comment)")
+        && historyFeed.marks[0].dayTitle == L10n.t("Today") && historyFeed.marks[1].dayTitle == L10n.t("Yesterday"),
+      "History: newest first, numbered as on the bar, done and closed sessions told apart")
+check(historyFeed.counts == ["pending": 1, "resolved": 1, "all": 2] && historyFeed.agents.map(\.key) == ["claude", "codex"]
+        && Set(historyFeed.projects.map(\.key)) == ["/w/shop", "/w/site"] && historyFeed.sessions.first?.key == "live"
+        && historyFeed.sessions.first?.short == "Shop" && historyFeed.targets.map(\.id) == ["live"],
+      "History: the filters' choices and where marks can go")
+let moveStore = AnnotationStore(directory: temp.appending(path: "history-moves"))
+_ = try? await moveStore.replaceAll(historyMarks)
+await MarkMoves.moveOrCopy(["h1", "h2"], to: historyLive, store: moveStore)
+let historyMoved = await moveStore.list(.init()).annotations
+let historyH1 = historyMoved.first { $0.id == "h1" }?["session_id"]?.string
+let historyH2 = historyMoved.first { $0.id == "h2" }?["session_id"]?.string
+let historyCopies = historyMoved.filter { $0.id != "h1" && $0.id != "h2" }
+let historyCopyOK = historyCopies.count == 1 && historyCopies[0]["session_id"]?.string == "live" && historyCopies[0].status == "pending"
+check(historyMoved.count == 3 && historyH1 == "live" && historyH2 == "gone" && historyCopyOK,
+      "History's send to: a mark not sent moves; one already sent goes again as a copy")
+check(SessionResume.command(.init(id: "abc", agent: .codex, title: nil, cwd: "/w/it's", updated: historyNow))
+        == "cd '/w/it'\\''s' && codex resume abc",
+      "History's resume: the agent's own command, from its folder")
 
 print(failures == 0 ? "\nall checks passed" : "\n\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

@@ -342,7 +342,7 @@ extension L10n {
         "Pending marks always stay. Each mark has its folder, ~/.aki/marks/<day>/<code>/ (the picture and what was asked); pictures never pass the limit: the oldest no mark needs go first.": "대기 중인 표시는 항상 남습니다. 표시마다 폴더 ~/.aki/marks/<날짜>/<코드>/(이미지와 요청)가 있고, 이미지는 한도를 넘지 않습니다. 어떤 표시도 쓰지 않는 오래된 것부터 지워집니다.",
         "marks saved in the queue": "개의 표시가 대기열에 저장됨",
         "Sent": "보냄",
-        "on this Mac now": "현재 이 Mac에",
+        "on this Mac now": "현재 이 Mac에", "on this computer now": "현재 이 컴퓨터에",
         "Marking": "표시",
         "Click to write its comment": "클릭해서 코멘트 작성",
         "Freeze the screen while marking": "표시하는 동안 화면 고정",

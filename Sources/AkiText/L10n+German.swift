@@ -342,7 +342,7 @@ extension L10n {
         "Pending marks always stay. Each mark has its folder, ~/.aki/marks/<day>/<code>/ (the picture and what was asked); pictures never pass the limit: the oldest no mark needs go first.": "Offene Markierungen bleiben immer. Jede Markierung hat ihren Ordner, ~/.aki/marks/<Tag>/<Code>/ (das Bild und die Bitte); Bilder überschreiten nie das Limit: die ältesten, die keine Markierung braucht, gehen zuerst.",
         "marks saved in the queue": "Markierungen in der Warteschlange",
         "Sent": "Gesendet",
-        "on this Mac now": "jetzt auf diesem Mac",
+        "on this Mac now": "jetzt auf diesem Mac", "on this computer now": "jetzt auf diesem Computer",
         "Marking": "Markieren",
         "Click to write its comment": "Klick, um den Kommentar zu schreiben",
         "Freeze the screen while marking": "Bildschirm beim Markieren einfrieren",

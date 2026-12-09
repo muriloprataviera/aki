@@ -17,6 +17,22 @@ export function _(english) {
     return table[english] ?? english;
 }
 
+/** The marking shortcut as Aki writes it ("⇧ Super A"). */
+export function shortcutText(settings) {
+    const accel = settings.get_strv('mark')[0] ?? '';
+    const parts = [];
+    if (/<Shift>/.test(accel))
+        parts.push('⇧');
+    if (/<Control>|<Primary>/.test(accel))
+        parts.push('Ctrl');
+    if (/<Alt>/.test(accel))
+        parts.push('Alt');
+    if (/<Super>/.test(accel))
+        parts.push('Super');
+    parts.push(accel.replace(/<[^>]+>/g, '').toUpperCase());
+    return parts.join(' ');
+}
+
 export class Aki {
     constructor(settings) {
         this._settings = settings;

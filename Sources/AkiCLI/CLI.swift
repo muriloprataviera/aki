@@ -219,6 +219,9 @@ public enum CLI {
             }
             print("\(entries.count) conversations in 7 days (\(String(format: "%.2f", Date().timeIntervalSince(started))) s)")
 
+        case "history":
+            await HistoryHost.run(Array(arguments.dropFirst()))
+
         case "sidebar":
             // The bar for a shell that isn't Swift: pointer in, what to draw out (SidebarHost).
             await SidebarHost.run()
