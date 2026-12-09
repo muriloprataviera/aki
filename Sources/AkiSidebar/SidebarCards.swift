@@ -394,6 +394,7 @@ public enum SidebarCards {
                 $0.spans = [text(L10n.t(limits.agent == .claude
                     ? "Its numbers show once Claude reports them: send a message in the Claude app or Claude Code."
                     : "Its numbers show once Codex reports them: send a message in Codex."))]
+                $0.maxLines = 3
             })
         }
         func limitBlock(_ title: String, _ limit: ClaudeStatus.Limit, length: TimeInterval) {

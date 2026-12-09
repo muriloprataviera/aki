@@ -11,11 +11,13 @@ public struct SidebarMenuItem: Codable, Equatable, Sendable {
     public var header: Bool?
     public var separator: Bool?
     public var submenu: [SidebarMenuItem]?
+    /// The shortcut, shown at the line's end.
+    public var keys: String?
 
     public static func header(_ title: String) -> SidebarMenuItem { SidebarMenuItem(title: title, header: true) }
     public static let separator = SidebarMenuItem(separator: true)
-    public static func item(_ title: String, _ action: String, checked: Bool? = nil) -> SidebarMenuItem {
-        SidebarMenuItem(title: title, action: action, checked: checked)
+    public static func item(_ title: String, _ action: String, checked: Bool? = nil, keys: String? = nil) -> SidebarMenuItem {
+        SidebarMenuItem(title: title, action: action, checked: checked, keys: keys)
     }
     public static func sub(_ title: String, _ items: [SidebarMenuItem]) -> SidebarMenuItem {
         SidebarMenuItem(title: title, submenu: items)
@@ -96,6 +98,27 @@ extension SidebarSession {
         return sub
     }
 
+    /// The top bar's pin (the Mac's menu bar item): mark, History, the bar as it is, Settings, quit.
+    /// The marks waiting in the marking's queue are the shell's: it adds its own line.
+    public func pinMenu() -> [SidebarMenuItem] {
+        let p = inputs.preferences
+        var items: [SidebarMenuItem] = []
+        if p.showSessions { items.append(.item(L10n.t("Mark the screen"), "mark", keys: inputs.markKeys)) }
+        items.append(.item(L10n.t("History"), "history|", keys: inputs.historyKeys))
+        items.append(.separator)
+        if p.visibility == .hidden {
+            items.append(.item(L10n.t("Show the sidebar"), "showbar"))
+        } else {
+            items.append(.item(L10n.t("Keep the sidebar open"), "keep", checked: p.visibility == .alwaysShow))
+            items.append(.item(L10n.t("Hide the sidebar"), "hidebar"))
+        }
+        items.append(.separator)
+        items.append(.item(L10n.t("Settings…"), "settings"))
+        items.append(.separator)
+        items.append(.item(L10n.t("Quit Aki"), "quit"))
+        return items
+    }
+
     func general() -> [SidebarMenuItem] {
         let p = inputs.preferences
         var items: [SidebarMenuItem] = []
@@ -123,7 +146,7 @@ extension SidebarSession {
         items.append(.item(L10n.t("Hide the sidebar"), "hidebar"))
         items.append(.separator)
         items.append(.item(L10n.t("Refresh now"), "refresh"))
-        items.append(.item([L10n.t("History"), inputs.historyKeys].compactMap { $0 }.joined(separator: "   "), "history|"))
+        items.append(.item(L10n.t("History"), "history|", keys: inputs.historyKeys))
         items.append(.item(L10n.t("Settings…"), "settings"))
         items.append(.separator)
         items.append(.item(L10n.t("Quit Aki"), "quit"))

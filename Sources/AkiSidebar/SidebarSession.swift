@@ -313,7 +313,7 @@ public final class SidebarSession {
                 let targets = moveTargets(t)
                 guard !targets.isEmpty else { return [] }
                 menuOpen = true
-                return [SidebarAction("menu", menu: [.header("\(L10n.t("Move marks to")) (\(t.pending))")] + targets,
+                return [SidebarAction("menu", menu: targets,
                                       at: lastScreen.map { [Double($0.x), Double($0.y)] })]
             }
             // Its marks to another session (the core moves them; the rings follow).
@@ -383,7 +383,11 @@ public final class SidebarSession {
             .compactMap { $0 }.min()
     }
 
-    public var scene: SidebarScene { SidebarComposer.scene(inputs, effectivePointer) }
+    public var scene: SidebarScene {
+        var scene = SidebarComposer.scene(inputs, effectivePointer)
+        scene.pinMenu = pinMenu()
+        return scene
+    }
 
     /// Kept open: the bar is up even with the pointer away.
     private var effectivePointer: SidebarPointer {

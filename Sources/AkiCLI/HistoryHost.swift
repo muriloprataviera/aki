@@ -151,7 +151,9 @@ enum HistoryHost {
             guard let id = rest.first, let entry = SessionHistory.recent().first(where: { $0.id == id }) else { return }
             let command = SessionResume.command(entry)
             let program = entry.agent == .codex ? "codex" : "claude"
-            let installed = Command.succeeds("/bin/sh", ["-lc", "command -v \(program) >/dev/null"], timeout: 10)
+            // (Its own shell, interactive: where npm and nvm put the agents.)
+            let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/sh"
+            let installed = Command.succeeds(shell, ["-ilc", "command -v \(program) >/dev/null"], timeout: 10)
             let opened = installed && OrcaDelivery.createTerminal(in: entry.cwd, title: entry.title, command: command)
             print(encode(["result": opened ? "orca" : "copied", "command": command]))
         default:

@@ -865,6 +865,31 @@ function silhouette(cr, side, W, H, card) {
 
 // MARK: Sidebar
 
+/** A menu's lines from the core (SidebarMenuItem): headers, separators, submenus, ticks, keys. */
+export function fillMenu(target, list, perform) {
+    for (const item of list) {
+        if (item.separator) {
+            target.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        } else if (item.header) {
+            const header = new PopupMenu.PopupMenuItem(item.title, {reactive: false, can_focus: false});
+            header.label.add_style_class_name('aki-menu-header');
+            target.addMenuItem(header);
+        } else if (item.submenu) {
+            const sub = new PopupMenu.PopupSubMenuMenuItem(item.title);
+            fillMenu(sub.menu, item.submenu, perform);
+            target.addMenuItem(sub);
+        } else {
+            const row = new PopupMenu.PopupMenuItem(item.title);
+            if (item.checked !== undefined && item.checked !== null)
+                row.setOrnament(item.checked ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+            if (item.keys)
+                row.add_child(new St.Label({text: item.keys, style_class: 'aki-menu-keys', x_expand: true, x_align: Clutter.ActorAlign.END}));
+            row.connect('activate', () => perform(item.action));
+            target.addMenuItem(row);
+        }
+    }
+}
+
 export class Sidebar {
     constructor(aki, marking, settings) {
         this._aki = aki;
@@ -902,7 +927,7 @@ export class Sidebar {
         this._workChanged = global.display.connect('workareas-changed', () => this._sendScreen());
         this._destinationChanged = settings.connect('changed::last-destination', () =>
             this._send({destination: settings.get_string('last-destination') || null}));
-        this._shortcutChanged = settings.connect('changed::mark', () => this._sendKeys());
+        this._shortcutChanged = settings.connect('changed', (s, key) => ['mark', 'history'].includes(key) && this._sendKeys());
         marking.onChange(() => {
             if (this._stopped)
                 return;
@@ -1085,7 +1110,12 @@ export class Sidebar {
 
     /** The shortcut as the cards show it ("⇧ Super A"). */
     _sendKeys() {
-        this._send({keys: {mark: shortcutText(this._settings)}});
+        this._send({keys: {mark: shortcutText(this._settings), history: shortcutText(this._settings, 'history')}});
+    }
+
+    /** The top bar pin's menu, as the core makes it. */
+    pinMenu() {
+        return this._scene?.pinMenu ?? [];
     }
 
     /** A card's or the menu's action, by its key (SidebarSession.perform). */
@@ -1099,6 +1129,9 @@ export class Sidebar {
         const before = this._scene;
         this._scene = scene;
         this.markingOff = scene.marking === false;
+        // The top bar's menu again when it changed (GNOME won't open an empty one).
+        if (JSON.stringify(scene.pinMenu) !== JSON.stringify(before?.pinMenu))
+            this.onPinMenu?.();
         const f = scene.frame;
         this._root.set_position(Math.round(f.x), Math.round(f.y));
         this._root.set_size(Math.ceil(f.w), Math.ceil(f.h));
@@ -1525,28 +1558,7 @@ export class Sidebar {
         Main.uiGroup.add_child(menu.actor);
         const manager = new PopupMenu.PopupMenuManager(anchor);
         manager.addMenu(menu);
-        const fill = (target, list) => {
-            for (const item of list) {
-                if (item.separator) {
-                    target.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-                } else if (item.header) {
-                    const header = new PopupMenu.PopupMenuItem(item.title, {reactive: false, can_focus: false});
-                    header.label.add_style_class_name('aki-menu-header');
-                    target.addMenuItem(header);
-                } else if (item.submenu) {
-                    const sub = new PopupMenu.PopupSubMenuMenuItem(item.title);
-                    fill(sub.menu, item.submenu);
-                    target.addMenuItem(sub);
-                } else {
-                    const row = new PopupMenu.PopupMenuItem(item.title);
-                    if (item.checked !== undefined && item.checked !== null)
-                        row.setOrnament(item.checked ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
-                    row.connect('activate', () => this.perform(item.action));
-                    target.addMenuItem(row);
-                }
-            }
-        };
-        fill(menu, items);
+        fillMenu(menu, items, key => this.perform(key));
         menu.connect('open-state-changed', (_m, open) => {
             if (!open)
                 GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {

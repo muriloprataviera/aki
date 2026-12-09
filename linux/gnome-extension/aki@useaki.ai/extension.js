@@ -115,6 +115,7 @@ export default class AkiExtension extends Extension {
             Main.panel.addToStatusArea(this.uuid, this._indicator);
             this._sidebar = new Sidebar(this._aki, this._marking, this._settings);
             this._sidebar.onHistory = id => this._openHistory(id);
+            this._sidebar.onPinMenu = () => this._indicator?.rebuild();
             this._sidebar.onSettings = page => this._openSettings(page);
             // "Quit Aki": the extension turns itself off (Extensions brings it back).
             this._sidebar.onQuit = () => Main.extensionManager.disableExtension(this.uuid);

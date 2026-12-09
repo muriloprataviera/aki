@@ -20,6 +20,8 @@ public struct SidebarScene: Codable, Equatable, Sendable {
     public var hidden: Bool
     /// Marking is on ("Only my week" turns it off, its shortcut included).
     public var marking: Bool
+    /// The top bar pin's menu (SidebarSession.pinMenu).
+    public var pinMenu: [SidebarMenuItem]?
 
     public init(frame: SceneRect, expanded: Bool, input: [SceneRect], shapes: [SceneShape], card: SceneCard?,
                 cursor: String = "default", hidden: Bool = false, marking: Bool = true) {
@@ -309,7 +311,7 @@ public struct CardStyle: Codable, Equatable, Sendable {
     public var muted: RGBA = SidebarLook.secondary
     public var accent: RGBA = SidebarLook.red
     public var paper: RGBA = SidebarLook.paper
-    public var figureSize: Double = 11
+    public var figureSize: Double = 9.5
     /// A list item's dot, and the gap after it; between two items.
     public var dot: Double = 5
     public var dotGap: Double = 6
