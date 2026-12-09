@@ -129,33 +129,6 @@ enum CardDetail: String, CaseIterable, Identifiable {
     }
 }
 
-/// The sidebar's rings: sessions and limits, only the limits (like a usage meter), or only sessions.
-enum SidebarContent: String, CaseIterable, Identifiable {
-    case both, limits, sessions
-    var id: String { rawValue }
-    var showsSessions: Bool { self != .limits }
-    var title: String {
-        switch self {
-        case .both: L10n.t("My week and pointing")
-        case .limits: L10n.t("Only my week")
-        case .sessions: L10n.t("Only pointing")
-        }
-    }
-    var detail: String {
-        switch self {
-        case .both: L10n.t("Everything: your limits at the edge of the screen, and marking things for your agents.")
-        case .limits: L10n.t("Just how much of the week's limit you've used, and what today cost. No permissions needed.")
-        case .sessions: L10n.t("Mark anything on screen and send it to your agent's terminal.")
-        }
-    }
-    var symbols: [String] {
-        switch self {
-        case .both: ["gauge.with.dots.needle.50percent", "scope"]
-        case .limits: ["gauge.with.dots.needle.50percent"]
-        case .sessions: ["scope"]
-        }
-    }
-}
 
 
 

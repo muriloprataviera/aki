@@ -6,9 +6,9 @@ import Foundation
 #if canImport(CoreGraphics)
 import CoreGraphics
 /// A direction in panel coordinates (y down).
-public typealias SidebarVector = SidebarVector
+public typealias SidebarVector = CGVector
 #else
-/// A direction in panel coordinates (y down): CoreGraphics' SidebarVector, which Linux's Foundation lacks.
+/// A direction in panel coordinates (y down): CoreGraphics' CGVector, which Linux's Foundation lacks.
 public struct SidebarVector: Equatable, Sendable {
     public var dx: CGFloat
     public var dy: CGFloat

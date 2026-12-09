@@ -1,0 +1,203 @@
+import Foundation
+
+/// The sidebar as a system without SwiftUI draws it: shapes, texts and icons at their
+/// places in the panel (origin top-left, y down), worked out entirely here. A shell
+/// draws each kind of shape and nothing else: what the bar shows, where and in which
+/// colour is decided once, for every system.
+public struct SidebarScene: Codable, Equatable, Sendable {
+    /// The panel on the screen (screen coordinates, y down).
+    public var frame: SceneRect
+    public var expanded: Bool
+    /// Where the pointer counts (the rest of the panel lets clicks through), panel coordinates.
+    public var input: [SceneRect]
+    public var shapes: [SceneShape]
+    /// The hovered or pinned ring's card.
+    public var card: SceneCard?
+    /// The pointer's look over the bar: "default", "pointer", "grab", "grabbing",
+    /// "resize-nwse", "resize-nesw".
+    public var cursor: String
+    /// Hidden altogether (Settings → Show → Hidden, or while marking).
+    public var hidden: Bool
+
+    public init(frame: SceneRect, expanded: Bool, input: [SceneRect], shapes: [SceneShape], card: SceneCard?,
+                cursor: String = "default", hidden: Bool = false) {
+        self.frame = frame
+        self.expanded = expanded
+        self.input = input
+        self.shapes = shapes
+        self.card = card
+        self.cursor = cursor
+        self.hidden = hidden
+    }
+}
+
+public struct SceneRect: Codable, Equatable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var w: Double
+    public var h: Double
+
+    public init(x: Double, y: Double, w: Double, h: Double) {
+        self.x = x
+        self.y = y
+        self.w = w
+        self.h = h
+    }
+
+    public init(_ r: CGRect) { self.init(x: r.minX, y: r.minY, w: r.width, h: r.height) }
+}
+
+/// One run of text in one style.
+public struct SceneSpan: Codable, Equatable, Sendable {
+    public var text: String
+    public var size: Double
+    /// 400 regular, 600 semibold, 700 bold, 800 heavy.
+    public var weight: Int
+    public var color: RGBA
+    /// Extra space between letters (points).
+    public var tracking: Double?
+    /// Figures of one width (counts that change).
+    public var mono: Bool?
+
+    public init(_ text: String, size: Double, weight: Int = 400, color: RGBA, tracking: Double? = nil, mono: Bool? = nil) {
+        self.text = text
+        self.size = size
+        self.weight = weight
+        self.color = color
+        self.tracking = tracking
+        self.mono = mono
+    }
+}
+
+/// What moves by itself (the shell runs it; nothing is sent per frame).
+public struct SceneMotion: Codable, Equatable, Sendable {
+    /// One full turn every `spin` seconds, around the shape's pivot.
+    public var spin: Double?
+    /// Opacity from `high` to `low` and back over `period` seconds.
+    public var breathe: [Double]?
+
+    public static func spin(_ period: Double) -> SceneMotion { SceneMotion(spin: period, breathe: nil) }
+    public static func breathe(low: Double, high: Double, period: Double) -> SceneMotion {
+        SceneMotion(spin: nil, breathe: [low, high, period])
+    }
+}
+
+public struct SceneShadow: Codable, Equatable, Sendable {
+    public var color: RGBA
+    public var radius: Double
+    public var y: Double?
+}
+
+public struct SceneShape: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        /// A circle at (x, y), radius `r`: filled and/or stroked (`dash` for a dashed rim).
+        case circle
+        /// Part of a circle's rim, from `from` to `to` degrees (0 at three o'clock, clockwise).
+        case arc
+        /// A box at (x, y), w × h, corner radius `r`.
+        case rect
+        /// Text (`spans`) in the box at (x, y), w × h, aligned by `align`, cut with "…".
+        case text
+        /// An agent's mark (`agent`), `size` wide, centred on (x, y).
+        case glyph
+        /// One of Aki's icons (`icon`), `size` wide, centred on (x, y).
+        case icon
+        /// A capsule sized to its contents (an icon, then `spans`), placed by `anchor`
+        /// at (x, y): "center", "top", "topRight", "right", "left".
+        case pill
+        /// An app's icon (`app`: "orca", "terminal"…), `size` wide, centred on (x, y).
+        case app
+    }
+
+    public var id: String
+    public var kind: Kind
+    public var x: Double
+    public var y: Double
+    public var w: Double?
+    public var h: Double?
+    public var r: Double?
+    public var from: Double?
+    public var to: Double?
+    public var fill: RGBA?
+    public var stroke: RGBA?
+    public var lineWidth: Double?
+    public var dash: [Double]?
+    public var spans: [SceneSpan]?
+    public var align: String?
+    public var anchor: String?
+    public var size: Double?
+    public var agent: String?
+    public var icon: String?
+    public var app: String?
+    /// The colour of an icon or glyph (a pill's icon too).
+    public var color: RGBA?
+    public var opacity: Double?
+    /// Scale and rotation (degrees) about `pivot` (default: the shape's centre).
+    public var scale: Double?
+    public var rotate: Double?
+    public var pivot: [Double]?
+    public var motion: SceneMotion?
+    public var shadow: SceneShadow?
+    /// A pill's padding (leading, trailing), its height and the gap after its icon.
+    public var padding: [Double]?
+    public var spacing: Double?
+    /// Drawn over the others with a higher `z`.
+    public var z: Int?
+
+    public init(id: String, kind: Kind, x: Double, y: Double) {
+        self.id = id
+        self.kind = kind
+        self.x = x
+        self.y = y
+    }
+}
+
+/// A ring's card: blocks stacked top to bottom, `width` wide, its tail's tip at
+/// `anchor` (panel coordinates), hanging toward `side`.
+public struct SceneCard: Codable, Equatable, Sendable {
+    public var id: String
+    public var anchor: [Double]
+    /// Where the card sits from the bar: "up", "down", "left", "right".
+    public var side: String
+    public var width: Double
+    public var blocks: [CardBlock]
+    /// Pinned (clicked): it stays until a click elsewhere.
+    public var pinned: Bool
+}
+
+public struct CardBlock: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        /// The agent's badge, a title and lines under it.
+        case header
+        /// A thin line across.
+        case hairline
+        /// A dot of `color`, `spans`, and `trailing` at the right.
+        case row
+        /// Text over several lines (at most `lines`).
+        case paragraph
+        /// A section's small title.
+        case title
+        /// A button across the card; a click does `action`.
+        case button
+        /// A row you can click (a session in a list): a dot, the spans, the trailing text.
+        case item
+        /// A bar `value` full (0–1), in `color`.
+        case bar
+    }
+
+    public var kind: Kind
+    public var spans: [SceneSpan]?
+    public var lines: [[SceneSpan]]?
+    public var trailing: [SceneSpan]?
+    public var color: RGBA?
+    public var agent: String?
+    public var fill: RGBA?
+    public var glyph: RGBA?
+    public var maxLines: Int?
+    public var action: String?
+    public var value: Double?
+    /// The button is the main one (Aki's red) or a quiet one.
+    public var primary: Bool?
+
+    public init(_ kind: Kind) { self.kind = kind }
+}

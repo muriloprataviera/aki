@@ -117,3 +117,31 @@ public enum UsageMetric: String, CaseIterable, Identifiable, Sendable {
     /// A share, so it can fill the ring (the times only go under it).
     public var isShare: Bool { [.week, .today, .fiveHour, .month].contains(self) }
 }
+
+/// The sidebar's rings: sessions and limits, only the limits (like a usage meter), or only sessions.
+public enum SidebarContent: String, CaseIterable, Identifiable, Sendable {
+    case both, limits, sessions
+    public var id: String { rawValue }
+    public var showsSessions: Bool { self != .limits }
+    public var title: String {
+        switch self {
+        case .both: L10n.t("My week and pointing")
+        case .limits: L10n.t("Only my week")
+        case .sessions: L10n.t("Only pointing")
+        }
+    }
+    public var detail: String {
+        switch self {
+        case .both: L10n.t("Everything: your limits at the edge of the screen, and marking things for your agents.")
+        case .limits: L10n.t("Just how much of the week's limit you've used, and what today cost. No permissions needed.")
+        case .sessions: L10n.t("Mark anything on screen and send it to your agent's terminal.")
+        }
+    }
+    public var symbols: [String] {
+        switch self {
+        case .both: ["gauge.with.dots.needle.50percent", "scope"]
+        case .limits: ["gauge.with.dots.needle.50percent"]
+        case .sessions: ["scope"]
+        }
+    }
+}
