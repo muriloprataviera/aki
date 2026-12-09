@@ -15,6 +15,7 @@ enum SidebarHost {
         case line(String)
         case terminals([AgentTerminal])
         case sessions([AgentSession])
+        case extras([String: ClaudeStatus], [String: SentTotal])
         case usage([UsageLimits])
         case preferences(SidebarPreferences)
         case tick
@@ -36,6 +37,10 @@ enum SidebarHost {
             var pending: [String]?
             var undelivered: Int?
             var minutesAgo: Double?
+            var context: Int?
+            var model: String?
+            var sentBytes: Int?
+            var sentMarks: Int?
         }
         struct Usage: Decodable {
             var agent: String
@@ -56,6 +61,24 @@ enum SidebarHost {
                     lastMessage: $0.lastMessage, pendingComments: $0.pending ?? [], undelivered: $0.undelivered ?? 0,
                     updatedAt: now.addingTimeInterval(-60 * ($0.minutesAgo ?? 1)))
             }
+        }
+
+        /// The cards' extra lines: what each was sent, Claude Code's numbers.
+        func extras(now: Date) -> ([String: ClaudeStatus], [String: SentTotal]) {
+            let claude = usage?.first { $0.agent == "claude" }
+            var status: [String: ClaudeStatus] = [:]
+            var sent: [String: SentTotal] = [:]
+            for s in sessions {
+                if s.context != nil || (s.agent ?? "claude") == "claude" {
+                    status[s.id] = ClaudeStatus(
+                        model: s.model, contextPercent: s.context,
+                        fiveHour: claude?.fiveHour.map { .init(percent: $0, resets: now.addingTimeInterval(60 * (claude?.fiveHourResetsInMinutes ?? 90))) },
+                        week: claude?.week.map { .init(percent: $0, resets: now.addingTimeInterval(3600 * (claude?.weekResetsInHours ?? 100))) },
+                        updated: now)
+                }
+                if let marks = s.sentMarks { sent[s.id] = SentTotal(bytes: s.sentBytes ?? 0, marks: marks) }
+            }
+            return (status, sent)
         }
 
         func limits(now: Date) -> [UsageLimits] {
@@ -97,12 +120,23 @@ enum SidebarHost {
         if let fixture {
             feed.yield(.terminals(fixture.terminals(now: Date())))
             feed.yield(.usage(fixture.limits(now: Date())))
+            let (status, sent) = fixture.extras(now: Date())
+            feed.yield(.extras(status, sent))
         } else {
         Task.detached {
             while true {
                 feed.yield(.terminals(await sessions(store: store, deliverHeld: true)))
                 // The "by agent" rings: sessions by folder.
                 feed.yield(.sessions(AgentSessions.scan(pending: await store.list(.init(status: "pending")).annotations)))
+                // What each session was sent, and Claude Code's own numbers (the cards' lines).
+                var sent: [String: SentTotal] = [:]
+                for a in await store.list(.init()).annotations {
+                    let key = a["session_id"]?.string ?? a["worktree"]?.string ?? ""
+                    let size = a["size_bytes"]?.double.map(Int.init) ?? AnnotationStore.sizeInBytes(a)
+                    sent[key, default: SentTotal(bytes: 0, marks: 0)].bytes += size
+                    sent[key, default: SentTotal(bytes: 0, marks: 0)].marks += 1
+                }
+                feed.yield(.extras(ClaudeStatus.all(), sent))
                 try? await Task.sleep(for: .seconds(3))
             }
         }
@@ -143,6 +177,11 @@ enum SidebarHost {
                 session.update { $0.terminals = list; $0.now = Date(); $0.loaded = true }
             case .sessions(let list):
                 session.update { $0.sessions = list }
+            case .extras(let status, let sent):
+                session.update {
+                    $0.claudeStatus = status
+                    $0.sent = sent
+                }
             case .usage(let list):
                 session.update { $0.usage = list }
             case .preferences(let prefs):

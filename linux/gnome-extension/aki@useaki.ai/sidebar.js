@@ -321,6 +321,7 @@ function blockHeight(cr, b, w, st) {
     case 'title':
         return layoutSize(textLayout(cr, b.spans, {width: w}))[1] + 4;
     case 'row':
+    case 'meter':
         return layoutSize(textLayout(cr, b.spans, {width: w}))[1];
     default:  // paragraph
         return layoutSize(textLayout(cr, b.spans, {width: w, maxLines: b.maxLines ?? 1}))[1];
@@ -387,6 +388,26 @@ function paintBlock(cr, box, st, hovered) {
             drawLayout(cr, l, x + w - trailingW, y);
         }
         rowText(b.spans, tx, y, w - (tx - x) - trailingW - 6);
+        break;
+    }
+    case 'meter': {
+        // Name | bar | percent | detail, in columns, so the bars line up.
+        rowText(b.spans, x, y, 46);
+        const detailW = 58, percentW = 32, gap = 6;
+        const barX = x + 46 + gap, barW = w - 46 - percentW - detailW - 3 * gap;
+        const barY = y + h / 2 - st.barHeight / 2;
+        source(cr, st.barTrack);
+        roundedRect(cr, barX, barY, barW, st.barHeight, st.barHeight / 2);
+        cr.fill();
+        if ((b.value ?? 0) > 0) {
+            source(cr, b.color);
+            roundedRect(cr, barX, barY, Math.max(st.barHeight, barW * Math.min(1, b.value)), st.barHeight, st.barHeight / 2);
+            cr.fill();
+        }
+        const pl = textLayout(cr, b.trailing ?? []);
+        drawLayout(cr, pl, barX + barW + gap + percentW - layoutSize(pl)[0], y);
+        if (b.detail)
+            rowText(b.detail, x + w - detailW, y, detailW);
         break;
     }
     case 'action': {

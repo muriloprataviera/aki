@@ -122,6 +122,35 @@ public enum SidebarCards {
             $0.spans = [text(SidebarComposer.stateWord(t.state), SidebarLook.paper, weight: 600)]
             $0.trailing = t.updatedAt.map { [text(ago($0, now: inputs.now))] }
         })
+        // How much this session has been sent (pictures and data).
+        if let sent = inputs.sent[t.id], sent.marks > 0 {
+            blocks.append(block(.row) {
+                $0.spans = [text(L10n.t("Sent"))]
+                $0.trailing = [text("\(ByteCountFormatter.string(fromByteCount: Int64(sent.bytes), countStyle: .file)) · \(sent.marks) \(L10n.t(sent.marks == 1 ? "mark" : "marks"))")]
+            })
+        }
+        // Claude Code's own numbers: this session's context, the account's limits.
+        func meter(_ title: String, _ percent: Int, _ detail: String?) -> CardBlock {
+            block(.meter) {
+                $0.spans = [text(title)]
+                $0.value = Double(min(max(percent, 0), 100)) / 100
+                $0.color = SidebarLook.red
+                $0.trailing = [text("\(percent)%", SidebarLook.paper, weight: 600)]
+                $0.detail = [text(detail ?? "")]
+                $0.gap = 4
+            }
+        }
+        if let status = inputs.claudeStatus[t.id], let context = status.contextPercent {
+            blocks.append(meter(L10n.t("Context"), context, status.model?.replacingOccurrences(of: "Claude ", with: "")))
+        }
+        if t.agent == .claude, let limits = ClaudeStatus.latestLimits(in: inputs.claudeStatus) {
+            if let five = limits.fiveHour {
+                blocks.append(meter("5h", five.percent, five.resets.map { renews($0, short: true, now: inputs.now) }))
+            }
+            if let week = limits.week {
+                blocks.append(meter(L10n.t("Week"), week.percent, week.resets.map { renews($0, short: true, now: inputs.now) }))
+            }
+        }
         if let message = t.lastMessage {
             blocks.append(block(.paragraph) {
                 $0.spans = [text(message.replacingOccurrences(of: "**", with: ""))]

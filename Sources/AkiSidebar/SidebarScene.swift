@@ -196,12 +196,16 @@ public struct CardBlock: Codable, Equatable, Sendable {
         case bar
         /// A line you can click: an icon, the spans, a key at the right; does `action`.
         case action
+        /// A share in a line: `spans` (the name, a fixed column), a thin bar `value` full,
+        /// `trailing` (the percent, a fixed column), `detail` (a fixed column).
+        case meter
     }
 
     public var kind: Kind
     public var spans: [SceneSpan]?
     public var lines: [[SceneSpan]]?
     public var trailing: [SceneSpan]?
+    public var detail: [SceneSpan]?
     public var color: RGBA?
     public var agent: String?
     public var fill: RGBA?

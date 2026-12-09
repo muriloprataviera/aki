@@ -18,6 +18,10 @@ public struct SidebarInputs: Sendable {
     public var searching = false
     /// AIs busy with no terminal of their own (their limits ring's mark turns).
     public var headlessBusy: Set<AgentSession.Agent> = []
+    /// Claude Code's own numbers by session (its context, the account's limits).
+    public var claudeStatus: [String: ClaudeStatus] = [:]
+    /// What each session has been sent so far (all its marks, done or not).
+    public var sent: [String: SentTotal] = [:]
     /// Every open session by folder (the "by agent" rings group them).
     public var sessions: [AgentSession] = []
     /// The first look for sessions is done (before it, the bar stays a pill).
@@ -63,6 +67,16 @@ public struct SidebarInputs: Sendable {
             return (shown.isEmpty && !preferences.showSessions ? tracked : shown).map(Ring.usage)
         }()
         return (preferences.showSessions ? sessions + (searching ? [.searching] : []) : []) + usageRings
+    }
+}
+
+/// What a session has been sent: pictures and data, and how many marks.
+public struct SentTotal: Equatable, Sendable {
+    public var bytes: Int
+    public var marks: Int
+    public init(bytes: Int, marks: Int) {
+        self.bytes = bytes
+        self.marks = marks
     }
 }
 
