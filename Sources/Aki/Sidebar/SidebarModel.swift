@@ -3,54 +3,6 @@ import AppKit
 import SwiftUI
 import Observation
 
-/// One ring: an agent (Claude, Codex) and the terminals it has open.
-struct AgentGroup: Identifiable, Equatable {
-    let agent: AgentSession.Agent
-    /// Terminals shown in the sidebar (the ring's state comes from these).
-    var sessions: [AgentSession]
-    /// Terminals the user hid; listed in the card only on request.
-    var hidden: [AgentSession] = []
-
-    var id: String { agent.rawValue }
-    var pending: Int { sessions.reduce(0) { $0 + $1.pending } }
-    var working: Bool { sessions.contains(where: \.working) }
-    var listening: Bool { sessions.contains(where: \.listening) }
-}
-
-/// What one ring in the sidebar stands for.
-enum Ring: Identifiable, Equatable {
-    case agent(AgentGroup)
-    case terminal(AgentTerminal)
-    /// Terminals past the limit, folded into one "+N" ring.
-    case more([AgentTerminal])
-    /// Sessions you hid, in one small ring at the end, to bring them back.
-    case hidden([AgentTerminal])
-    /// How much of an AI account's weekly limit is used (Claude, Codex), at the end.
-    case usage(UsageLimits)
-    /// Aki is looking for your open sessions (starting up, after Connect).
-    case searching
-
-    var id: String {
-        switch self {
-        case .agent(let group): "agent:" + group.id
-        case .terminal(let terminal): "terminal:" + terminal.id
-        case .more: "more"
-        case .hidden: "hidden"
-        case .usage(let limits): "usage:" + limits.agent.rawValue
-        case .searching: "searching"
-        }
-    }
-
-    var pending: Int {
-        switch self {
-        case .agent(let group): group.pending
-        case .terminal(let terminal): terminal.pending
-        case .more(let sessions): sessions.reduce(0) { $0 + $1.pending }
-        case .hidden, .usage, .searching: 0
-        }
-    }
-}
-
 @MainActor @Observable
 final class SidebarModel {
     enum ServerStatus: Equatable {
@@ -254,124 +206,70 @@ final class SidebarModel {
 
     /// In the order the rings show (1, 2, 3… with no gaps), then the ones waiting in "+N"
     /// when there were too many for a ring each.
-    private var numbered: [String] {
-        if let known = ringsMemo(\.numbered) { return known }
-        let shown = sessionRings.compactMap { ring -> String? in
-            if case .terminal(let t) = ring { return t.id }
-            return nil
-        }
-        let list = shown + visibleTerminals.map(\.id).filter { !shown.contains($0) }
-        memo.numbered = list
-        return list
-    }
+    private var numbered: [String] { selection.numbered }
 
     /// What the rings depend on: they're worked out once per change of it, not at every
     /// look (the sidebar looks many times a redraw, once per ring).
     private struct RingsKey: Equatable {
         var terminals: [AgentTerminal]
-        var hidden: Set<String>, worktrees: Set<String>, untracked: Set<String>, disconnected: Set<String>
-        var claude: Bool, codex: Bool, projects: Bool
-        var order: [String]
+        var settings: RingSelection.Settings
+        var disconnected: Set<String>
         var selected: String?
-        var limit: Int
-        var minimum: Int
-        var mode: RingMode
         /// Sessions go to rest by the clock: looked at again every minute.
         var minute: Int
     }
 
-    @ObservationIgnored private var memo: (key: RingsKey?, visible: [AgentTerminal]?, rings: [Ring]?, numbered: [String]?, kept: Set<String>?) = (nil, nil, nil, nil, nil)
+    @ObservationIgnored private var memo: (key: RingsKey, selection: RingSelection)?
+    @ObservationIgnored private var offMemo: (off: Set<String>, pids: [Int32], ids: Set<String>)?
 
-    private func ringsMemo<T>(_ part: KeyPath<(key: RingsKey?, visible: [AgentTerminal]?, rings: [Ring]?, numbered: [String]?, kept: Set<String>?), T?>) -> T? {
+    /// Which sessions get a ring and which wait in "+N" (the same on every system).
+    private var selection: RingSelection {
         // Read here so SwiftUI still sees what the rings depend on.
-        let key = RingsKey(
-            terminals: terminals, hidden: preferences.hiddenTerminals, worktrees: preferences.hiddenWorktrees,
-            untracked: preferences.untrackedAgents, disconnected: preferences.disconnectedApps,
-            claude: preferences.tracksClaude, codex: preferences.tracksCodex, projects: preferences.showProjects,
-            order: preferences.ringOrder, selected: selectedTerminal, limit: preferences.maxTerminals, minimum: preferences.minTerminals,
-            mode: preferences.ringMode, minute: Int(Date().timeIntervalSinceReferenceDate / 60))
-        if memo.key != key { memo = (key, nil, nil, nil, nil) }
-        return memo[keyPath: part]
-    }
-
-    /// Off in Settings: its agent untracked, its project switched off (Claude / Codex)
-    /// or its terminal app disconnected (Terminals).
-    private func switchedOff(_ terminal: AgentTerminal) -> Bool {
-        preferences.hiddenWorktrees.contains(terminal.worktree)
-            || !preferences.tracks(terminal.agent)
-            || (TerminalApp.owner(of: terminal.pid)?.bundleIdentifier.map(preferences.disconnectedApps.contains) ?? false)
+        var settings = RingSelection.Settings()
+        settings.hiddenTerminals = preferences.hiddenTerminals
+        settings.hiddenWorktrees = preferences.hiddenWorktrees
+        settings.untrackedAgents = preferences.untrackedAgents
+        settings.tracksClaude = preferences.tracksClaude
+        settings.tracksCodex = preferences.tracksCodex
+        settings.showProjects = preferences.showProjects
+        settings.ringOrder = preferences.ringOrder
+        settings.maxTerminals = preferences.maxTerminals
+        settings.minTerminals = preferences.minTerminals
+        settings.mode = preferences.ringMode
+        // The terminal apps switched off in Settings: only the Mac knows which app runs a session.
+        // (Looked up once per change of the sessions or the setting: many looks a redraw.)
+        let off = preferences.disconnectedApps
+        let pids = terminals.map(\.pid)
+        let disconnected: Set<String>
+        if let known = offMemo, known.off == off, known.pids == pids {
+            disconnected = known.ids
+        } else {
+            disconnected = off.isEmpty ? [] : Set(terminals.filter {
+                TerminalApp.owner(of: $0.pid)?.bundleIdentifier.map(off.contains) ?? false
+            }.map(\.id))
+            offMemo = (off, pids, disconnected)
+        }
+        let key = RingsKey(terminals: terminals, settings: settings, disconnected: disconnected,
+                           selected: selectedTerminal, minute: Int(Date().timeIntervalSinceReferenceDate / 60))
+        if let memo, memo.key == key { return memo.selection }
+        let selection = RingSelection(terminals: terminals, settings: settings, selected: selectedTerminal, disconnected: disconnected)
+        memo = (key, selection)
+        return selection
     }
 
     /// Every session you can mark for: the sidebar's, then the ones hidden from it.
     /// Hiding a ring tidies the sidebar; it doesn't take the session off the picker.
     /// In the rings' numbering, so ⌘1 is the ring numbered 1.
-    var markableTerminals: [AgentTerminal] {
-        let order = numbered
-        let visible = visibleTerminals.sorted { (order.firstIndex(of: $0.id) ?? .max) < (order.firstIndex(of: $1.id) ?? .max) }
-        return visible + terminals.filter { (preferences.hiddenTerminals.contains($0.id) || asleep($0)) && !switchedOff($0) }
-    }
+    var markableTerminals: [AgentTerminal] { selection.markable }
 
-    /// Nothing sent to it for five hours (no prompt, no mark made for it): it waits in
-    /// "+N", the destination too and even if it's still working (a loop that runs
-    /// alone doesn't keep it out), and comes back as soon as you send it something.
-    /// Without a prompt history (an app's chat): untouched for five hours, nothing
-    /// for it, not working and not the destination.
-    func resting(_ t: AgentTerminal) -> Bool {
-        if let sent = t.lastSent {
-            // Done with a long job and asking you something since: back in sight.
-            // (Until that question is five hours old too.)
-            if t.state == .waiting, let updated = t.updatedAt, updated > sent,
-                Date().timeIntervalSince(updated) <= 5 * 3600 { return false }
-            return Date().timeIntervalSince(sent) > 5 * 3600
-        }
-        guard t.pending == 0, t.id != selectedTerminal,
-            let updated = t.updatedAt, Date().timeIntervalSince(updated) > 5 * 3600
-        else { return false }
-        return t.state != .working
-    }
+    /// Nothing sent to it for five hours: it waits in "+N" (see `RingSelection.resting`).
+    func resting(_ t: AgentTerminal) -> Bool { selection.resting(t) }
 
     /// Resting and not one of the last used kept in sight (Settings → "Show at least").
-    func asleep(_ t: AgentTerminal) -> Bool {
-        resting(t) && !keptInSight.contains(t.id)
-    }
-
-    private var keptInSight: Set<String> {
-        if let known = ringsMemo(\.kept) { return known }
-        let open = terminals.filter { !preferences.hiddenTerminals.contains($0.id) && !switchedOff($0) }
-        // Never past "Show at most": those would fold back into "+N".
-        let sleeping = open.filter { resting($0) }
-        let kept = AgentTerminal.keptInSight(resting: sleeping.map { ($0.id, $0.lastUsed) }, shown: open.count - sleeping.count,
-                                              minimum: min(preferences.minTerminals, max(2, preferences.maxTerminals)))
-        memo.kept = kept
-        return kept
-    }
+    func asleep(_ t: AgentTerminal) -> Bool { selection.asleep(t) }
 
     /// Conversations of tracked agents that aren't hidden, in sidebar order.
-    var visibleTerminals: [AgentTerminal] {
-        if let known = ringsMemo(\.visible) { return known }
-        let list = workOutVisibleTerminals()
-        memo.visible = list
-        return list
-    }
-
-    private func workOutVisibleTerminals() -> [AgentTerminal] {
-        let shown = terminals.filter { !preferences.hiddenTerminals.contains($0.id) && !switchedOff($0) && !asleep($0) }
-        // Your dragged order first; sessions you never moved keep their place after.
-        let rank = Dictionary(preferences.ringOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-        let ordered = shown.enumerated().sorted { a, b in
-            switch (rank[a.element.id], rank[b.element.id]) {
-            case let (x?, y?): x < y
-            case (_?, nil): true
-            case (nil, _?): false
-            default: a.offset < b.offset
-            }
-        }.map(\.element)
-        // Sessions of one project side by side (its first session sets its place).
-        guard preferences.showProjects else { return ordered }
-        var projects: [String] = []
-        for t in ordered where !projects.contains(projectKey(of: t)) { projects.append(projectKey(of: t)) }
-        return projects.flatMap { key in ordered.filter { projectKey(of: $0) == key } }
-    }
+    var visibleTerminals: [AgentTerminal] { selection.visible }
 
     /// The ring being dragged and how far along the edge it has moved (points).
     var dragging: (id: String, offset: CGFloat)?
@@ -401,19 +299,7 @@ final class SidebarModel {
     var draggingProject: (key: String, offset: CGFloat)?
 
     /// Runs of session rings from one project, in sidebar order (indices into `rings`).
-    func projectRuns() -> [(key: String, indices: [Int])] {
-        var runs: [(key: String, indices: [Int])] = []
-        for (i, ring) in rings.enumerated() {
-            guard case .terminal(let t) = ring else { continue }
-            let key = projectKey(of: t)
-            if let last = runs.last, last.key == key, last.indices.last == i - 1 {
-                runs[runs.count - 1].indices.append(i)
-            } else {
-                runs.append((key, [i]))
-            }
-        }
-        return runs
-    }
+    func projectRuns() -> [(key: String, indices: [Int])] { SidebarProjects.runs(rings) }
 
     /// While a project is dragged: the order its rings' groups would land in. It goes
     /// past a neighbour once its middle crosses the neighbour's middle.
@@ -477,53 +363,7 @@ final class SidebarModel {
     }
 
     private var sessionRings: [Ring] {
-        // (By agent: from the sessions, not the conversations; cheap, worked out each time.)
-        if preferences.ringMode == .agents { return workOutSessionRings() }
-        if let known = ringsMemo(\.rings) { return known }
-        let list = workOutSessionRings()
-        memo.rings = list
-        return list
-    }
-
-    private func workOutSessionRings() -> [Ring] {
-        switch preferences.ringMode {
-        case .agents: return groups.map(Ring.agent)
-        case .terminals:
-            // Hidden sessions live in the "+N" ring, with the ones past the limit.
-            let hidden = terminals.filter {
-                (preferences.hiddenTerminals.contains($0.id) || (asleep($0) && !switchedOff($0))) && preferences.tracks($0.agent)
-            }
-            let all = visibleTerminals
-            let limit = max(2, preferences.maxTerminals)
-            guard all.count > limit else { return all.map(Ring.terminal) + (hidden.isEmpty ? [] : [.more(hidden)]) }
-            // The ones that need you or are busy get a ring (and the destination
-            // always does); shown in their usual order so rings don't jump around.
-            func activity(_ t: AgentTerminal) -> Int {
-                var score = t.id == selectedTerminal ? 32 : 0
-                if t.state == .waiting { score += 16 }
-                if t.pending > 0 { score += 8 }
-                if t.state == .working || t.state == .shell { score += 4 }
-                if t.state == .listening { score += 2 }
-                return score
-            }
-            let ranked = all.enumerated().sorted { a, b in
-                activity(a.element) != activity(b.element) ? activity(a.element) > activity(b.element) : a.offset < b.offset
-            }
-            // Every project shows (its name over it): first the destination and each
-            // project's most active session, then the rest of the room by activity.
-            var kept: [String] = []
-            if let destination = selectedTerminal, all.contains(where: { $0.id == destination }) { kept.append(destination) }
-            if preferences.showProjects {
-                var seen = Set(kept.compactMap { id in all.first { $0.id == id }.map(projectKey(of:)) })
-                for entry in ranked where kept.count < limit - 1 {
-                    let key = projectKey(of: entry.element)
-                    if seen.insert(key).inserted, !kept.contains(entry.element.id) { kept.append(entry.element.id) }
-                }
-            }
-            for entry in ranked where kept.count < limit - 1 && !kept.contains(entry.element.id) { kept.append(entry.element.id) }
-            let keptSet = Set(kept)
-            return all.filter { keptSet.contains($0.id) }.map(Ring.terminal) + [.more(all.filter { !keptSet.contains($0.id) } + hidden)]
-        }
+        preferences.ringMode == .agents ? groups.map(Ring.agent) : selection.sessionRings
     }
 
     /// Two letters that tell sessions apart: initials of the name's words, or its
@@ -539,45 +379,21 @@ final class SidebarModel {
     /// ("08_ACME_LEGACY" for a worktree deep inside it), else its own folder.
     func projectKey(of terminal: AgentTerminal) -> String { projectKey(ofWorktree: terminal.worktree) }
 
-    func projectKey(ofWorktree worktree: String) -> String {
-        if let known = projectKeys[worktree] { return known }
-        let parts = URL(filePath: worktree).pathComponents
-        // The innermost one: "04_PROJETOS" above everything isn't a project.
-        let key = parts.last { $0.range(of: #"^\d+_"#, options: .regularExpression) != nil } ?? parts.last ?? ""
-        projectKeys[worktree] = key
-        return key
-    }
-
-    /// Each folder's project, worked out once (asked many times a redraw).
-    @ObservationIgnored private var projectKeys: [String: String] = [:]
+    func projectKey(ofWorktree worktree: String) -> String { SidebarProjects.key(ofWorktree: worktree) }
 
     /// A project's short name over its group of rings: no number, and without a
     /// first word every project shares ("ACME_LEGACY" → "LEGACY", "CHROME_EXTENSION" → "CHROME").
     func projectLabel(_ key: String) -> String {
-        func words(_ k: String) -> [String] {
-            k.replacingOccurrences(of: #"^\d+[_\-. ]+"#, with: "", options: .regularExpression)
-                .split(whereSeparator: { $0 == "_" || $0 == "-" || $0 == " " }).map(String.init)
-        }
-        if let given = preferences.projectNames[key], !given.isEmpty { return given.uppercased() }
-        return autoProjectLabel(key)
+        SidebarProjects.label(key, given: preferences.projectNames, worktree: worktreeOf(project: key))
     }
 
     /// The name a project gets by itself (see `projectLabel`).
     func autoProjectLabel(_ key: String) -> String {
-        func words(_ k: String) -> [String] {
-            k.replacingOccurrences(of: #"^\d+[_\-. ]+"#, with: "", options: .regularExpression)
-                .split(whereSeparator: { $0 == "_" || $0 == "-" || $0 == " " }).map(String.init)
-        }
-        var w = words(key)
-        // A first word its sibling folders share ("ACME_" in 08_ACME_LEGACY,
-        // 09_ACME_PAYMENTS…) says nothing: it goes.
-        if w.count > 1, let terminal = terminals.first(where: { projectKey(of: $0) == key }) {
-            var folder = URL(filePath: terminal.worktree)
-            while folder.lastPathComponent != key, folder.pathComponents.count > 1 { folder.deleteLastPathComponent() }
-            let siblings = (try? FileManager.default.contentsOfDirectory(atPath: folder.deletingLastPathComponent().path)) ?? []
-            if siblings.filter({ words($0).first == w[0] }).count > 1 { w.removeFirst() }
-        }
-        return (w.first ?? key).uppercased()
+        SidebarProjects.autoLabel(key, worktree: worktreeOf(project: key))
+    }
+
+    private func worktreeOf(project key: String) -> String? {
+        terminals.first { projectKey(of: $0) == key }?.worktree
     }
 
     func project(of terminal: AgentTerminal) -> String {

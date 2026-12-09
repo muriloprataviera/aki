@@ -7,46 +7,7 @@ import Observation
 import ServiceManagement
 import SwiftUI
 
-enum SidebarEdge: String, CaseIterable, Identifiable {
-    case left, right, top, bottom
-    var id: String { rawValue }
-    var isVertical: Bool { self == .left || self == .right }
-    var title: String {
-        switch self {
-        case .left: L10n.t("Left")
-        case .right: L10n.t("Right")
-        case .top: L10n.t("Top")
-        case .bottom: L10n.t("Bottom")
-        }
-    }
-}
 
-enum SidebarSize: String, CaseIterable, Identifiable {
-    // Two sizes past Large for big monitors (Murilo, 06/10/2026); the bar still shrinks
-    // by itself when it wouldn't fit the screen.
-    case tiny, small, medium, large, extraLarge, huge
-    var id: String { rawValue }
-    var scale: CGFloat {
-        switch self {
-        case .tiny: 0.65
-        case .small: 0.8
-        case .medium: 1
-        case .large: 1.25
-        case .extraLarge: 1.5
-        case .huge: 1.8
-        }
-    }
-    var title: String {
-        switch self {
-        case .tiny: L10n.t("Extra small")
-        case .small: L10n.t("Small")
-        case .medium: L10n.t("Medium")
-        case .large: L10n.t("Large")
-        case .extraLarge: L10n.t("Extra large")
-        case .huge: L10n.t("Huge")
-        }
-    }
-}
 
 /// What a new mark comes with ticked: the text it covers, its crop, both or none.
 enum MarkContent: String, CaseIterable, Identifiable {
@@ -77,34 +38,7 @@ enum MarkMode: String, CaseIterable, Identifiable {
     }
 }
 
-enum SidebarVisibility: String, CaseIterable, Identifiable {
-    /// Always open.
-    case alwaysShow
-    /// A thin pill that opens when the pointer reaches it.
-    case onHover
-    case hidden
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .alwaysShow: L10n.t("Always")
-        case .onHover: L10n.t("On hover")
-        case .hidden: L10n.t("Hidden")
-        }
-    }
-}
 
-/// The sidebar's outline: a card with four round corners, floating a little off
-/// the edge (Aki's), or Codenotch's flares hugging the edge.
-enum BarShape: String, CaseIterable, Identifiable {
-    case card, flares
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .card: L10n.t("4 corners")
-        case .flares: L10n.t("Flares")
-        }
-    }
-}
 
 /// Light or dark: following the Mac, or fixed.
 enum AppTheme: String, CaseIterable, Identifiable {
@@ -180,19 +114,6 @@ enum AppPresence: String, CaseIterable, Identifiable {
     var wantsStatusItem: Bool { self == .menuBar }
 }
 
-enum RingMode: String, CaseIterable, Identifiable {
-    /// One ring per terminal, with its name under it.
-    case terminals
-    /// One ring per agent (Claude, Codex).
-    case agents
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .terminals: L10n.t("Terminals")
-        case .agents: L10n.t("Agents")
-        }
-    }
-}
 
 enum CardDetail: String, CaseIterable, Identifiable {
     /// Just the terminals.
@@ -238,35 +159,6 @@ enum SidebarContent: String, CaseIterable, Identifiable {
 
 
 
-/// What a limits ring (or the line under it) shows: a share used, or the time
-/// left until a window renews (those only fit under the ring).
-enum UsageMetric: String, CaseIterable, Identifiable {
-    case week, today, fiveHour, month, fiveHourLeft, weekLeft, none
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .week: L10n.t("Week")
-        case .today: L10n.t("Pace")
-        case .fiveHour: L10n.t("5-hour session")
-        case .month: L10n.t("Month")
-        case .fiveHourLeft: L10n.t("Time left in the 5-hour session")
-        case .weekLeft: L10n.t("Time until the week renews")
-        case .none: L10n.t("Just what the ring shows")
-        }
-    }
-    /// The short name under the ring.
-    var short: String {
-        switch self {
-        case .week, .weekLeft: L10n.t("week").uppercased()
-        case .today: L10n.t("pace").uppercased()
-        case .fiveHour, .fiveHourLeft: "5H"
-        case .month: L10n.t("month").uppercased()
-        case .none: ""
-        }
-    }
-    /// A share, so it can fill the ring (the times only go under it).
-    var isShare: Bool { [.week, .today, .fiveHour, .month].contains(self) }
-}
 
 extension Preferences {
     /// What `agent`'s ring shows in big, and the line under it.
