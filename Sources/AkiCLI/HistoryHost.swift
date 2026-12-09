@@ -143,6 +143,11 @@ enum HistoryHost {
             let result = await MarkSave.deliver(to: [id], store: store, aki: selfCommand, all: true)
             print(result.reached.contains(id) ? "sent" : result.held.contains(id) ? "held" : "failed")
         case "open":
+            // The bar brings its window up (Orca's tab, or any terminal); without a bar, Orca's tab.
+            if let id = rest.first, SendMailbox.barRunning(), SendMailbox.post(.init(open: id)) {
+                print("opened")
+                return
+            }
             guard let id = rest.first, let terminal = AgentSessions.terminals().first(where: { $0.id == id }) else { return }
             print(OrcaDelivery.show(terminal) ? "opened" : "failed")
         case "resume":

@@ -866,6 +866,26 @@ function silhouette(cr, side, W, H, card) {
 
 // MARK: Sidebar
 
+/** The window of a process or of the first of its parents that has one, to the front. */
+export function raiseWindowOf(pid) {
+    const windows = global.get_window_actors().map(a => a.meta_window);
+    for (let p = pid, hops = 0; p > 1 && hops < 16; hops++) {
+        const w = windows.find(win => win.get_pid() === p);
+        if (w) {
+            Main.activateWindow(w);
+            return true;
+        }
+        try {
+            const [, bytes] = GLib.file_get_contents(`/proc/${p}/stat`);
+            const stat = new TextDecoder().decode(bytes);
+            p = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
+        } catch (e) {
+            return false;
+        }
+    }
+    return false;
+}
+
 /** A menu's lines from the core (SidebarMenuItem): headers, separators, submenus, ticks, keys. */
 export function fillMenu(target, list, perform) {
     for (const item of list) {
@@ -1549,7 +1569,9 @@ export class Sidebar {
             this.onQuit?.();
             break;
         case 'open':
-            Main.notify('Aki', _('Its terminal isn’t open in Orca.'));
+            // The window that runs the session (Orca's, or any terminal's), to the front.
+            if (!raiseWindowOf(Number(action.text)) && action.id !== 'tab')
+                Main.notify('Aki', _('Its terminal isn’t open in Orca.'));
             break;
         }
     }

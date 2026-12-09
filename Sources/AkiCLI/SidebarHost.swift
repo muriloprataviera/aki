@@ -220,6 +220,9 @@ enum SidebarHost {
                 guard barLock != nil else { continue }
                 for request in SendMailbox.take() {
                     if request.quit { feed.yield(.act(SidebarAction("quit"))) }
+                    if let id = request.open, let line = String(data: (try? JSONSerialization.data(withJSONObject: ["perform": "open|" + id])) ?? Data(), encoding: .utf8) {
+                        feed.yield(.line(line))
+                    }
                     if !request.now.isEmpty { Task { await courier.now(request.now, all: request.all) } }
                     if !request.later.isEmpty {
                         Task { await courier.later(request.later, auto: prefs.autoDeliver, wait: Double(prefs.waitIdleSeconds)) }
@@ -411,10 +414,14 @@ enum SidebarHost {
                 // Typing into its tab takes a moment: the bar goes on meanwhile.
                 if let id = action.id { Task { await courier.now([id]) } }
             case "open":
-                // Its Orca tab; a session elsewhere (no tab): the shell decides.
-                if let id = action.id, let terminal = session.inputs.terminals.first(where: { $0.id == id }),
-                    OrcaDelivery.show(terminal) { continue }
-                forShell.append(action)
+                // Its Orca tab first; then the shell brings the window that runs it to the front
+                // (Orca's, or any other terminal's), found from the session's process.
+                guard let id = action.id, let terminal = session.inputs.terminals.first(where: { $0.id == id }) else {
+                    forShell.append(action)
+                    continue
+                }
+                let tab = OrcaDelivery.show(terminal)
+                forShell.append(SidebarAction("open", id: tab ? "tab" : nil, text: String(terminal.pid)))
             case "resolve":
                 if let id = action.id, let terminal = session.inputs.terminals.first(where: { $0.id == id }) {
                     let marks = terminal.pendingIDs
