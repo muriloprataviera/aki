@@ -18,6 +18,10 @@ public struct SidebarInputs: Sendable {
     public var searching = false
     /// AIs busy with no terminal of their own (their limits ring's mark turns).
     public var headlessBusy: Set<AgentSession.Agent> = []
+    /// Every open session by folder (the "by agent" rings group them).
+    public var sessions: [AgentSession] = []
+    /// The first look for sessions is done (before it, the bar stays a pill).
+    public var loaded = false
     /// The screen the bar sits on and the part of it windows may use (screen
     /// coordinates, y down): the bar sits beside a dock or panel kept on its edge.
     public var screen = SceneRect(x: 0, y: 0, w: 1920, h: 1080)
@@ -33,9 +37,24 @@ public struct SidebarInputs: Sendable {
         RingSelection(terminals: terminals, settings: preferences.ringSettings, selected: destination, now: now)
     }
 
+    /// One group per tracked agent, Claude first, even with no terminal open (its ring is
+    /// then dimmed); others only once they're running.
+    public var groups: [AgentGroup] {
+        var result: [AgentGroup] = []
+        for agent in AgentSession.Agent.allCases {
+            guard preferences.ringSettings.tracks(agent) else { continue }
+            let mine = sessions.filter { $0.agents.contains(agent) }
+            if mine.isEmpty && agent != .claude && agent != .codex { continue }
+            let hidden = mine.filter { preferences.hiddenWorktrees.contains($0.worktree) }
+            let shown = mine.filter { !preferences.hiddenWorktrees.contains($0.worktree) }
+            result.append(AgentGroup(agent: agent, sessions: shown, hidden: hidden))
+        }
+        return result
+    }
+
     /// The bar's rings, per the "Rings" setting (sessions, then the limits).
     public func rings(_ selection: RingSelection) -> [Ring] {
-        let sessions = preferences.ringMode == .terminals ? selection.sessionRings : []
+        let sessions = preferences.ringMode == .terminals ? selection.sessionRings : groups.map(Ring.agent)
         let usageRings: [Ring] = {
             guard preferences.showUsage else { return [] }
             let tracked = usage.filter { preferences.tracks($0.agent) }
@@ -144,7 +163,7 @@ public enum SidebarComposer {
         if !expanded {
             b.folded(queued: inputs.queuedMarks, pending: rings.contains { $0.pending > 0 })
         } else {
-            if rings.isEmpty, !inputs.searching {
+            if rings.isEmpty, !inputs.searching, inputs.loaded {
                 b.empty()
             }
             for (i, ring) in rings.enumerated() {
@@ -297,8 +316,10 @@ private struct Builder {
             return shape
         }
 
-        // Hovered or pinned: a soft halo behind it.
-        if hovered || pinned {
+        // Hovered or pinned: a soft halo behind it (not behind the hidden-sessions button).
+        var isHidden = false
+        if case .hidden = ring { isHidden = true }
+        if hovered || pinned, !isHidden {
             add(scaled(shape(id + ".halo", .circle, c.x, c.y) {
                 $0.r = ringSize / 2 + px(6)
                 $0.fill = SidebarLook.paper.opacity(0.10)
@@ -322,17 +343,18 @@ private struct Builder {
                                       color: hovered || pinned ? SidebarLook.paper : SidebarLook.secondary, mono: true)]
             }))
             label(i, [[SceneSpan(L10n.t("more terminals"), size: Double(SidebarLayout.labelFont) * s, weight: 600, color: SidebarLook.secondary)]])
+            let pending = sessions.reduce(0) { $0 + $1.pending }
+            if pending > 0 { toDo(pending, id: id, c: c, scaled: scaled) }
         case .searching:
-            add(shape(id + ".track", .arc, c.x, c.y) {
-                $0.r = ringSize / 2 - px(4) - px(0.75)
+            add(scaled(shape(id + ".track", .arc, c.x, c.y) {
+                $0.r = ringSize / 2 - px(4)
                 $0.from = 0
                 $0.to = 252
                 $0.stroke = SidebarLook.secondary
                 $0.lineWidth = px(1.5)
                 $0.dash = [px(2.5), px(3)]
                 $0.motion = .spin(1.2)
-                $0.pivot = pivot
-            })
+            }))
             label(i, [[SceneSpan(L10n.t("looking…"), size: Double(SidebarLayout.labelFont) * s, weight: 600, color: SidebarLook.secondary)]])
         case .usage(let limits):
             let metric = UsageRings.main(inputs.preferences.usageRing(for: limits.agent), of: limits)
@@ -373,13 +395,6 @@ private struct Builder {
         case .terminal(let t):
             terminalRing(t, id: id, c: c, inner: inner, track: track, progress: progress, scaled: scaled)
             if t.pending > 0 { toDo(t.pending, id: id, c: c, scaled: scaled) }
-            if pinned && !destination {
-                add(scaled(shape(id + ".pinned", .circle, c.x, c.y) {
-                    $0.r = ringSize / 2 + px(6) - 0.5
-                    $0.stroke = SidebarLook.paper.opacity(0.4)
-                    $0.lineWidth = 1
-                }))
-            }
             let number = selection.number(of: t.id).map { "\($0) " } ?? ""
             let size = Double(SidebarLayout.labelFont) * s
             let nameColor = destination || hovered ? SidebarLook.paper : SidebarLook.secondary
@@ -396,6 +411,9 @@ private struct Builder {
                 $0.stroke = SidebarLook.ringTrack
                 $0.lineWidth = track
             }))
+            stateRim(id: id, c: c, inner: inner, progress: progress, agent: group.agent, waiting: false,
+                     working: group.sessions.contains { $0.working }, pending: group.pending,
+                     listening: group.sessions.contains { $0.listening }, scaled: scaled)
             add(scaled(shape(id + ".glyph", .glyph, c.x, c.y) {
                 $0.agent = group.agent.rawValue
                 $0.size = Double(SidebarLayout.glyph) * s
@@ -417,6 +435,14 @@ private struct Builder {
                 $0.size = px(10)
             })
         }
+        // A card opened by a click: a thin rim says which ring it belongs to.
+        if pinned, !destination, !isHidden {
+            add(scaled(shape(id + ".pinned", .circle, c.x, c.y) {
+                $0.r = ringSize / 2 + px(6) - 0.5
+                $0.stroke = SidebarLook.paper.opacity(0.4)
+                $0.lineWidth = 1
+            }))
+        }
     }
 
     private mutating func terminalRing(_ t: AgentTerminal, id: String, c: CGPoint, inner: Double, track: Double, progress: Double,
@@ -426,40 +452,8 @@ private struct Builder {
             $0.stroke = SidebarLook.ringTrack
             $0.lineWidth = track
         }))
-        // The ring is the state: red breathing when it waits for you, an arc turning
-        // slowly in the agent's colour while it works, quiet otherwise.
-        let working = t.state == .working || t.state == .shell
-        if t.state == .waiting {
-            add(scaled(shape(id + ".state", .circle, c.x, c.y) {
-                $0.r = inner
-                $0.stroke = SidebarLook.red
-                $0.lineWidth = progress + 1
-                $0.motion = .breathe(low: 0.45, high: 1, period: 2.8)
-            }))
-        } else if working {
-            add(scaled(shape(id + ".state", .arc, c.x, c.y) {
-                $0.r = inner
-                $0.from = -90
-                $0.to = -90 + 0.28 * 360
-                $0.stroke = SidebarLook.working(t.agent)
-                $0.lineWidth = progress
-                $0.motion = .spin(5)
-                $0.shadow = SceneShadow(color: SidebarLook.working(t.agent).opacity(0.6), radius: px(3))
-            }))
-        } else if t.pending > 0 {
-            add(scaled(shape(id + ".state", .circle, c.x, c.y) {
-                $0.r = inner
-                $0.stroke = SidebarLook.paper.opacity(0.75)
-                $0.lineWidth = progress
-            }))
-        } else if t.state == .listening {
-            add(scaled(shape(id + ".state", .circle, c.x, c.y) {
-                $0.r = inner
-                $0.stroke = SidebarLook.paper
-                $0.lineWidth = progress
-                $0.motion = .breathe(low: 0.2, high: 0.7, period: 1.8)
-            }))
-        }
+        stateRim(id: id, c: c, inner: inner, progress: progress, agent: t.agent, waiting: t.state == .waiting,
+                 working: t.state == .working || t.state == .shell, pending: t.pending, listening: t.state == .listening, scaled: scaled)
         add(scaled(shape(id + ".glyph", .glyph, c.x, c.y) {
             $0.agent = t.agent.rawValue
             $0.size = Double(SidebarLayout.glyph) * s
@@ -472,6 +466,44 @@ private struct Builder {
                 $0.app = "orca"
                 $0.size = px(15)
                 $0.shadow = SceneShadow(color: SidebarLook.black.opacity(0.45), radius: px(1.5))
+            }))
+        }
+    }
+
+    /// The ring is the state: red breathing when it waits for you, an arc turning slowly in
+    /// the agent's colour while it works, a plain rim with marks to do, quiet otherwise.
+    private mutating func stateRim(id: String, c: CGPoint, inner: Double, progress: Double, agent: AgentSession.Agent,
+                                   waiting: Bool, working: Bool, pending: Int, listening: Bool,
+                                   scaled: (SceneShape) -> SceneShape) {
+        if waiting {
+            add(scaled(shape(id + ".state", .circle, c.x, c.y) {
+                $0.r = inner
+                $0.stroke = SidebarLook.red
+                $0.lineWidth = progress + 1
+                $0.motion = .breathe(low: 0.45, high: 1, period: 2.8)
+            }))
+        } else if working {
+            add(scaled(shape(id + ".state", .arc, c.x, c.y) {
+                $0.r = inner
+                $0.from = -90
+                $0.to = -90 + 0.28 * 360
+                $0.stroke = SidebarLook.working(agent)
+                $0.lineWidth = progress
+                $0.motion = .spin(5)
+                $0.shadow = SceneShadow(color: SidebarLook.working(agent).opacity(0.6), radius: px(3))
+            }))
+        } else if pending > 0 {
+            add(scaled(shape(id + ".state", .circle, c.x, c.y) {
+                $0.r = inner
+                $0.stroke = SidebarLook.paper.opacity(0.75)
+                $0.lineWidth = progress
+            }))
+        } else if listening {
+            add(scaled(shape(id + ".state", .circle, c.x, c.y) {
+                $0.r = inner
+                $0.stroke = SidebarLook.paper
+                $0.lineWidth = progress
+                $0.motion = .breathe(low: 0.2, high: 0.7, period: 1.8)
             }))
         }
     }
@@ -583,25 +615,31 @@ private struct Builder {
     mutating func projects(_ rings: [Ring], inputs: SidebarInputs, pointer: SidebarPointer) {
         let runs = SidebarProjects.runs(rings)
         guard runs.count > 1 else { return }
-        for run in runs {
-            let a = (layout.cellAlongCenter(run.indices.first!) + layout.cellAlongCenter(run.indices.last!)) / 2
-            let at = layout.alongPoint(a, out: 30 * layout.scale)
-            let worktree = inputs.terminals.first { SidebarProjects.key(of: $0) == run.key }?.worktree
-            let name = SidebarProjects.label(run.key, given: inputs.preferences.projectNames, worktree: worktree)
-            let order = runs.firstIndex { $0.key == run.key } ?? 0
-            let hue = SidebarLook.sessionHues[order % SidebarLook.sessionHues.count]
+        let labels = runs.map { run in
+            SidebarProjects.label(run.key, given: inputs.preferences.projectNames,
+                                  worktree: inputs.terminals.first { SidebarProjects.key(of: $0) == run.key }?.worktree)
+        }
+        let spots = SidebarProjects.spots(runs.enumerated().map { (first: $0.element.indices.first!, last: $0.element.indices.last!, label: labels[$0.offset]) }, layout: layout)
+        // Each project its own colour, in the order the projects appear among all the
+        // sessions shown (those in "+N" too).
+        var order: [String] = []
+        for t in inputs.selection.visible where !order.contains(SidebarProjects.key(of: t)) { order.append(SidebarProjects.key(of: t)) }
+        for (n, run) in runs.enumerated() {
+            let at = layout.alongPoint(spots[n].center, out: 30 * layout.scale)
+            let hue = order.firstIndex(of: run.key).map { SidebarLook.sessionHues[$0 % SidebarLook.sessionHues.count] }
+                ?? SidebarLook.white.opacity(0.6)
             add(shape("project." + run.key, .pill, at.x, at.y) {
                 $0.anchor = "center"
                 $0.icon = "dot"
                 $0.color = hue
                 $0.size = px(6)
-                $0.spans = [SceneSpan(name, size: px(11), weight: 800, color: SidebarLook.paper.opacity(0.85), tracking: px(0.6))]
+                $0.spans = [SceneSpan(labels[n], size: px(11), weight: 800, color: SidebarLook.paper.opacity(0.85), tracking: 0.6)]
                 $0.fill = SidebarLook.ink.opacity(0.9)
                 $0.stroke = hue
                 $0.lineWidth = 1
-                $0.padding = [px(7), px(8), px(20)]
-                $0.spacing = px(5)
-                $0.w = Double(run.indices.count) * Double(layout.step) - px(6)
+                $0.padding = [px(8), px(8), px(20)]
+                $0.spacing = px(4)
+                $0.w = max(Double(spots[n].width), px(30))
             })
         }
     }

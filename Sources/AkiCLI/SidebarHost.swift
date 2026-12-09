@@ -14,6 +14,7 @@ enum SidebarHost {
     enum Event: Sendable {
         case line(String)
         case terminals([AgentTerminal])
+        case sessions([AgentSession])
         case usage([UsageLimits])
         case preferences(SidebarPreferences)
         case tick
@@ -100,6 +101,8 @@ enum SidebarHost {
         Task.detached {
             while true {
                 feed.yield(.terminals(await sessions(store: store, deliverHeld: true)))
+                // The "by agent" rings: sessions by folder.
+                feed.yield(.sessions(AgentSessions.scan(pending: await store.list(.init(status: "pending")).annotations)))
                 try? await Task.sleep(for: .seconds(3))
             }
         }
@@ -137,7 +140,9 @@ enum SidebarHost {
             case .end:
                 return
             case .terminals(let list):
-                session.update { $0.terminals = list; $0.now = Date() }
+                session.update { $0.terminals = list; $0.now = Date(); $0.loaded = true }
+            case .sessions(let list):
+                session.update { $0.sessions = list }
             case .usage(let list):
                 session.update { $0.usage = list }
             case .preferences(let prefs):

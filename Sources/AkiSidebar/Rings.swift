@@ -279,4 +279,64 @@ public enum SidebarProjects {
         }
         return runs
     }
+
+    /// Where each project's name goes along the bar, and how wide it may be: over its
+    /// group, pushed apart from its neighbours when they'd touch, and cut short only
+    /// when the bar has no room at all (the Mac's nameSpots).
+    public static func spots(_ groups: [(first: Int, last: Int, label: String)], layout: SidebarLayout)
+        -> [(center: CGFloat, width: CGFloat)]
+    {
+        let gap = 6 * layout.scale
+        // The capsule's width: dot + letters (heavy, 11 pt, tracked) + padding.
+        func natural(_ label: String) -> CGFloat { (CGFloat(label.count) * 8.2 + 34) * layout.scale }
+        var spots = groups.map { g -> (center: CGFloat, width: CGFloat) in
+            ((layout.cellAlongCenter(g.first) + layout.cellAlongCenter(g.last)) / 2, natural(g.label))
+        }
+        let eyeLimit = layout.cellAlongCenter(0) - 28 * layout.scale + gap
+        // The first name starts after the projects eye…
+        if let first = spots.first, first.center < eyeLimit + first.width / 2 { spots[0].center = eyeLimit + first.width / 2 }
+        // …push right where two would overlap…
+        for i in spots.indices.dropFirst() {
+            let minCenter = spots[i - 1].center + spots[i - 1].width / 2 + gap + spots[i].width / 2
+            if spots[i].center < minCenter { spots[i].center = minCenter }
+        }
+        guard let lastGroup = groups.last else { return spots }
+        // …then back left from the bar's end, shrinking only if they still don't fit.
+        let end = layout.cellAlongCenter(lastGroup.last) + layout.step / 2 + 30 * layout.scale
+        for i in spots.indices.reversed() {
+            let maxCenter = (i == spots.count - 1 ? end : spots[i + 1].center - spots[i + 1].width / 2 - gap) - spots[i].width / 2
+            if spots[i].center > maxCenter { spots[i].center = maxCenter }
+        }
+        for i in spots.indices.dropFirst() {
+            let room = (spots[i].center - spots[i].width / 2) - (spots[i - 1].center + spots[i - 1].width / 2) - gap
+            if room < 0 {
+                spots[i - 1].width += room
+                spots[i].width += room
+                spots[i - 1].center += room / 2
+                spots[i].center -= room / 2
+            }
+        }
+        // Squeezed back over the eye: they all narrow alike (never under the capsule's own
+        // minimum) and line up from the eye on.
+        if let first = spots.first, first.center - first.width / 2 < eyeLimit {
+            let minWidth = 30 * layout.scale
+            let room = max(end - eyeLimit - gap * CGFloat(spots.count - 1), 0)
+            var atMin = Set<Int>()
+            var factor: CGFloat = 1
+            for _ in spots.indices {
+                let free = spots.indices.filter { !atMin.contains($0) }.reduce(0) { $0 + spots[$1].width }
+                factor = min(1, max(room - CGFloat(atMin.count) * minWidth, 0) / max(free, 1))
+                let more = Set(spots.indices.filter { !atMin.contains($0) && spots[$0].width * factor < minWidth })
+                if more.isEmpty { break }
+                atMin.formUnion(more)
+            }
+            var x = eyeLimit
+            for i in spots.indices {
+                spots[i].width = atMin.contains(i) ? minWidth : spots[i].width * factor
+                spots[i].center = x + spots[i].width / 2
+                x += spots[i].width + gap
+            }
+        }
+        return spots
+    }
 }

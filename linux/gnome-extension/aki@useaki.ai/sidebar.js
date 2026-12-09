@@ -196,9 +196,10 @@ function paintShape(cr, s) {
 /** A capsule sized to its contents (an icon, then the text), placed by its anchor. */
 function pillBox(cr, s) {
     const [lead, trail, height] = s.padding ?? [6, 6, 16];
-    const layout = textLayout(cr, s.spans);
-    const [tw, th] = layoutSize(layout);
     const icon = s.icon ? (s.size ?? 0) + (s.spacing ?? 0) : 0;
+    // A set width: the text is cut ("LEG…") to fit.
+    const layout = textLayout(cr, s.spans, {width: s.w ? s.w - lead - trail - icon : -1});
+    const [tw, th] = layoutSize(layout);
     const w = s.w ?? lead + icon + tw + trail;
     const h = height;
     const anchors = {
