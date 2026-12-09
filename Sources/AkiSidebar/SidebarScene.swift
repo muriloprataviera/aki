@@ -131,6 +131,8 @@ public struct SceneShape: Codable, Equatable, Sendable {
     public var x: Double
     public var y: Double
     public var w: Double?
+    /// A capsule's widest: it fits its text up to this, then cuts it.
+    public var maxW: Double?
     public var h: Double?
     public var r: Double?
     public var from: Double?

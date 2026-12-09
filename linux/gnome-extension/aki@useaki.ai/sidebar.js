@@ -216,10 +216,11 @@ function paintShape(cr, s) {
 function pillBox(cr, s) {
     const [lead, trail, height] = s.padding ?? [6, 6, 16];
     const icon = s.icon ? (s.size ?? 0) + (s.spacing ?? 0) : 0;
-    // A set width: the text is cut ("LEG…") to fit.
-    const layout = textLayout(cr, s.spans, {width: s.w ? s.w - lead - trail - icon : -1});
+    // A set width: the text is cut ("LEG…") to fit; a widest: it fits up to it.
+    const most = s.w ?? s.maxW;
+    const layout = textLayout(cr, s.spans, {width: most ? most - lead - trail - icon : -1});
     const [tw, th] = layoutSize(layout);
-    const w = s.w ?? lead + icon + tw + trail;
+    const w = s.w ?? Math.min(lead + icon + tw + trail, s.maxW ?? Infinity);
     const h = height;
     const anchors = {
         center: [s.x - w / 2, s.y - h / 2], top: [s.x - w / 2, s.y], topRight: [s.x - w, s.y],

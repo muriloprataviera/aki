@@ -270,7 +270,7 @@ public enum SidebarComposer {
             : [SceneRect(layout.wakeRect)]
         let cursor = pointer.resizing || pointer.orb == .resize
             ? (layout.resizeDirection.dx * layout.resizeDirection.dy < 0 ? "resize-nesw" : "resize-nwse")
-            : pointer.dragging ? "grabbing" : pointer.orb == .grip ? "grab" : pointer.orb != nil || pointer.hovered != nil ? "pointer" : "default"
+            : pointer.dragging ? "grabbing" : pointer.orb == .grip ? "grab" : pointer.orb != nil ? "pointer" : "default"
         return SidebarScene(frame: frame, expanded: expanded, input: input, shapes: b.shapes, card: card, cursor: cursor, hidden: hidden, marking: p.showSessions)
     }
 }
@@ -478,7 +478,8 @@ private struct Builder {
                     $0.r = ringSize / 2
                     $0.fill = hue.opacity(0.9)
                     $0.shadow = SceneShadow(color: hue.opacity(0.9), radius: launching ? 16 : 10)
-                    $0.z = -1
+                    // Over the bar's body, under the ring (the Mac's coloured shadow).
+                    $0.z = 0
                 }))
             }
             terminalRing(t, id: id, c: c, inner: inner, track: track, progress: progress, scaled: scaled)
@@ -550,6 +551,7 @@ private struct Builder {
             }))
             if group.pending > 0 { toDo(group.pending, id: id, c: c, scaled: scaled) }
         case .hidden(let sessions):
+            label(i, [[SceneSpan(L10n.t("hidden sessions, short"), size: Double(SidebarLayout.labelFont) * s, weight: 600, color: SidebarLook.secondary)]])
             add(shape(id + ".pill", .pill, c.x, c.y) {
                 $0.anchor = "center"
                 $0.icon = "eye.slash"
@@ -767,7 +769,8 @@ private struct Builder {
                 $0.lineWidth = 1
                 $0.padding = [px(8), px(8), px(20)]
                 $0.spacing = px(4)
-                $0.w = max(Double(spots[n].width), px(30))
+                // Fits its name, never wider than its sessions.
+                $0.maxW = max(Double(spots[n].width), px(30))
             })
         }
     }
