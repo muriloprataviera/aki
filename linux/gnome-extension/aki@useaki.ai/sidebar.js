@@ -9,6 +9,7 @@ import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
 import PangoCairo from 'gi://PangoCairo';
 import Shell from 'gi://Shell';
@@ -28,6 +29,11 @@ const OUTLINE = {claude: 'claude', codex: 'openai', gemini: 'gemini', grok: 'gro
 const CURSORS = {
     'default': ['DEFAULT'], 'pointer': ['POINTER'], 'grab': ['GRAB', 'MOVE'], 'grabbing': ['GRABBING', 'MOVE'],
     'resize-nwse': ['NWSE_RESIZE', 'SE_RESIZE'], 'resize-nesw': ['NESW_RESIZE', 'NE_RESIZE'],
+};
+// GNOME 48 and 49 (no Clutter cursor types yet): the window manager's own.
+const META_CURSORS = {
+    'default': ['DEFAULT'], 'pointer': ['POINTING_HAND'], 'grab': ['MOVE_OR_RESIZE_WINDOW'],
+    'grabbing': ['DND_IN_DRAG', 'MOVE_OR_RESIZE_WINDOW'], 'resize-nwse': ['SE_RESIZE'], 'resize-nesw': ['NE_RESIZE'],
 };
 
 const PAPER = {r: 243, g: 239, b: 230, a: 1};
@@ -1397,8 +1403,19 @@ export class Sidebar {
         if (name === this._cursor)
             return;
         this._cursor = name;
-        const type = (CURSORS[name] ?? CURSORS.default).map(n => Clutter.CursorType[n]).find(t => t !== undefined);
-        global.stage.set_cursor_type(type ?? Clutter.CursorType.DEFAULT);
+        try {
+            if (Clutter.CursorType && global.stage.set_cursor_type) {
+                // GNOME 50 on.
+                const type = (CURSORS[name] ?? CURSORS.default).map(n => Clutter.CursorType[n]).find(t => t !== undefined);
+                global.stage.set_cursor_type(type ?? Clutter.CursorType.DEFAULT);
+            } else if (Meta.Cursor && global.display.set_cursor) {
+                const type = (META_CURSORS[name] ?? META_CURSORS.default).map(n => Meta.Cursor[n]).find(t => t !== undefined);
+                global.display.set_cursor(type ?? Meta.Cursor.DEFAULT);
+            }
+        } catch (e) {
+            // (A cursor that can't be set never stops the bar.)
+            logError(e, 'Aki cursor');
+        }
     }
 
     // MARK: The card

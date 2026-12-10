@@ -42,6 +42,10 @@ const TEST_IFACE = `<node><interface name="ai.useaki.Aki.Test">
   <method name="RealKey"><arg type="s" direction="in"/></method>
 </interface></node>`;
 
+// "Quit Aki": off until the next login. GNOME turns extensions off and on again around the
+// lock screen; this stays as long as GNOME runs (a login starts it anew).
+let quitUntilLogin = false;
+
 export default class AkiExtension extends Extension {
     _placeWindow(win) {
         const id = win.get_gtk_application_id?.();
@@ -120,6 +124,8 @@ export default class AkiExtension extends Extension {
     }
 
     enable() {
+        if (quitUntilLogin)
+            return;
         this._settings = this.getSettings();
         // Aki's windows open centred, and History floats over the others (as on the Mac):
         // GTK can't place its own windows on Wayland, the shell can.
@@ -165,6 +171,8 @@ export default class AkiExtension extends Extension {
     }
 
     disable() {
+        if (!this._settings)
+            return;  // (quit before: nothing was started)
         this._quitHistory();
         global.display.disconnect(this._windowCreated);
         Main.wm.removeKeybinding('mark');
@@ -191,6 +199,7 @@ export default class AkiExtension extends Extension {
 
     /** Everything off for this session; the extension stays on, so Aki is back at login. */
     _quitForNow() {
+        quitUntilLogin = true;
         this._quitHistory();
         Main.wm.removeKeybinding('mark');
         Main.wm.removeKeybinding('history');

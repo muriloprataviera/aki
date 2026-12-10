@@ -143,7 +143,8 @@ public enum MarkSave {
     /// its marks are flagged and go once it stops asking (`deliverHeld`).
     /// `all`: every mark still open goes again, even those typed once (History's send again).
     public static func deliver(to sessions: [String], store: AnnotationStore, aki: String,
-                               terminals known: [AgentTerminal]? = nil, home: AkiHome = .default, all: Bool = false) async -> Delivery {
+                               terminals known: [AgentTerminal]? = nil, home: AkiHome = .default, all: Bool = false,
+                               byHand: Bool = true) async -> Delivery {
         let pending = await store.list(.init(status: "pending")).annotations
         let terminals = known ?? AgentSessions.terminals(pending: pending)
         var result = Delivery()
@@ -166,7 +167,9 @@ public enum MarkSave {
             // counts from then; the automatic tries after it don't move it.)
             let heldAt = JSONValue.string(ISO8601DateFormatter().string(from: Date()))
             func hold(_ mark: Annotation) -> [String: JSONValue] {
+                // (Sent by hand: it goes once answered even with sending by itself off.)
                 var fields: [String: JSONValue] = ["delivery_held": .bool(true)]
+                if byHand { fields["delivery_by_hand"] = .bool(true) }
                 if all || mark["delivery_held_at"] == nil { fields["delivery_held_at"] = heldAt }
                 if all { fields.merge(["delivered_at": .null, "read_at": .null, "delivery_failed": .null]) { _, new in new } }
                 return fields
@@ -193,7 +196,10 @@ public enum MarkSave {
                 continue
             }
             let now = ISO8601DateFormatter().string(from: Date())
-            for mark in ids { _ = try? await store.update(mark, with: ["delivered_at": .string(now), "delivery_held": .null, "delivery_held_at": .null]) }
+            for mark in ids {
+                _ = try? await store.update(mark, with: ["delivered_at": .string(now), "delivery_held": .null, "delivery_held_at": .null,
+                                                         "delivery_by_hand": .null])
+            }
             result.reached.append(id)
         }
         return result
@@ -201,13 +207,15 @@ public enum MarkSave {
 
     /// Held marks whose session has stopped asking: delivered now. (Called on each look
     /// at the sessions, by `aki terminals --watch`.)
-    public static func deliverHeld(store: AnnotationStore, terminals: [AgentTerminal], aki: String) async -> [String] {
+    /// `auto`: sending by itself is on (off, only the ones sent by hand go).
+    public static func deliverHeld(store: AnnotationStore, terminals: [AgentTerminal], aki: String, auto: Bool = true) async -> [String] {
         // Tried for half an hour at most (as the Mac waits for an answer); then the
         // History's send is the way.
         let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-30 * 60))
         let held = await store.list(.init(status: "pending")).annotations
             .filter { $0["delivery_held"] == .bool(true) && $0["delivered_at"]?.string == nil && $0["read_at"]?.string == nil
-                && ($0["delivery_held_at"]?.string ?? $0["created_at"]?.string ?? "") >= since }
+                && ($0["delivery_held_at"]?.string ?? $0["created_at"]?.string ?? "") >= since
+                && (auto || $0["delivery_by_hand"] == .bool(true)) }
         let ready = Set(held.compactMap { $0["session_id"]?.string }).filter { id in
             terminals.contains { $0.id == id && $0.state != .waiting }
         }

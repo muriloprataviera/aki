@@ -157,7 +157,8 @@ enum SidebarHost {
         } else {
         Task.detached {
             while true {
-                feed.yield(.terminals(await sessions(store: store, deliverHeld: true)))
+                let auto = SidebarPreferences.load(from: UserDefaults(suiteName: domain)).autoDeliver
+                feed.yield(.terminals(await sessions(store: store, deliverHeld: true, auto: auto)))
                 // The "by agent" rings: sessions by folder.
                 feed.yield(.sessions(AgentSessions.scan(pending: await store.list(.init(status: "pending")).annotations)))
                 // What each session was sent, and Claude Code's own numbers (the cards' lines).
@@ -342,11 +343,11 @@ enum SidebarHost {
     }
 
     /// The sessions a mark can go to, their marks counted (held marks sent once their agent stops asking).
-    static func sessions(store: AnnotationStore, deliverHeld: Bool) async -> [AgentTerminal] {
+    static func sessions(store: AnnotationStore, deliverHeld: Bool, auto: Bool = true) async -> [AgentTerminal] {
         let pending = await store.list(.init(status: "pending")).annotations
         let terminals = AgentSessions.terminals(pending: pending)
         if deliverHeld, pending.contains(where: { $0["delivery_held"] == .bool(true) }) {
-            _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: selfCommand)
+            _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: selfCommand, auto: auto)
         }
         return terminals
     }
@@ -561,7 +562,7 @@ actor Courier {
                     // (Asking you something: not until you've answered.)
                     if terminal.state != .working, terminal.state != .shell, terminal.state != .waiting {
                         guard await self.ended(id, token) else { return }
-                        await self.send(id)
+                        await self.send(id, byHand: false)
                         return
                     }
                     try? await Task.sleep(for: .seconds(2))
@@ -591,7 +592,8 @@ actor Courier {
         return true
     }
 
-    private func send(_ id: String) async {
+    /// `byHand`: asked for (not the wait's own send), so a hold goes even with sending by itself off.
+    private func send(_ id: String, byHand: Bool = true) async {
         // One at a time: asked meanwhile, it goes again once this one is over.
         guard !sending.contains(id) else { sendAfter.insert(id); return }
         sending.insert(id)
@@ -601,7 +603,7 @@ actor Courier {
             sendAfter.remove(id)
             let all = sendAll.remove(id) != nil
             if live {
-                let result = await MarkSave.deliver(to: [id], store: store, aki: selfCommand, all: all)
+                let result = await MarkSave.deliver(to: [id], store: store, aki: selfCommand, all: all, byHand: byHand)
                 // (Nothing left to send, or another Aki sending it: no word on the button.)
                 delivery[id] = result.reached.contains(id) ? .sent : result.held.contains(id) ? .held
                     : result.failed.contains(id) ? .failed : nil

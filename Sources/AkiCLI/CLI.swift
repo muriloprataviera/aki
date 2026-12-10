@@ -1,4 +1,5 @@
 import AkiCore
+import AkiSidebar
 import AkiText
 import Foundation
 
@@ -191,7 +192,9 @@ public enum CLI {
                     let terminals = HistoryHost.terminals(pending: pending)
                     // Marks held while their agent asked you something: they go once it stops.
                     if arguments.contains("--watch"), !HistoryHost.fixture, pending.contains(where: { $0["delivery_held"] == .bool(true) }) {
-                        _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: selfCommand)
+                        let auto = SidebarPreferences.load(from: UserDefaults(suiteName: ProcessInfo.processInfo.environment["AKI_PREFS_DOMAIN"]
+                            ?? SidebarPreferences.domain)).autoDeliver
+                        _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: selfCommand, auto: auto)
                     }
                     let line = json(.array(terminals.map(terminalJSON)))
                     if line != last {
