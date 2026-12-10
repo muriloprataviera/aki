@@ -162,8 +162,11 @@ public enum MarkSave {
             guard !ids.isEmpty else { continue }
             // Held for later: a send of all of them (History's resend) keeps that intent, so the
             // ones that went before count as not sent yet and go when the session is free.
-            let hold: [String: JSONValue] = all ? ["delivery_held": .bool(true), "delivered_at": .null, "read_at": .null]
-                : ["delivery_held": .bool(true)]
+            // (When it was held: the half hour it's tried for counts from then.)
+            let heldAt = JSONValue.string(ISO8601DateFormatter().string(from: Date()))
+            let hold: [String: JSONValue] = all
+                ? ["delivery_held": .bool(true), "delivery_held_at": heldAt, "delivered_at": .null, "read_at": .null, "delivery_failed": .null]
+                : ["delivery_held": .bool(true), "delivery_held_at": heldAt]
             if terminal.state == .waiting {
                 for mark in ids { _ = try? await store.update(mark, with: hold) }
                 result.held.append(id)
@@ -200,7 +203,7 @@ public enum MarkSave {
         let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-30 * 60))
         let held = await store.list(.init(status: "pending")).annotations
             .filter { $0["delivery_held"] == .bool(true) && $0["delivered_at"]?.string == nil && $0["read_at"]?.string == nil
-                && ($0["created_at"]?.string ?? "") >= since }
+                && ($0["delivery_held_at"]?.string ?? $0["created_at"]?.string ?? "") >= since }
         let ready = Set(held.compactMap { $0["session_id"]?.string }).filter { id in
             terminals.contains { $0.id == id && $0.state != .waiting }
         }

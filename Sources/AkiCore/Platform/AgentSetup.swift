@@ -9,12 +9,24 @@ public enum AgentSetup {
     static let paths = #"export PATH="$HOME/.local/bin:$HOME/.claude/local:/usr/local/bin:$PATH"; "#
 
     static func shell(_ command: String) -> Bool {
-        // The user's own shell, as a terminal starts it (login and interactive), so what it
-        // sets up (nvm, a zsh PATH…) finds `claude` and `codex` as the terminal does.
-        // (Half a minute at most: a shell that asks something would never end.)
-        let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/bash"
-        return Command.succeeds(shell, ["-ilc", paths + command], timeout: 30)
+        // Run by bash (the commands are POSIX), with the PATH the user's own shell has when a
+        // terminal starts it (nvm, a zsh or fish PATH…), so `claude` and `codex` are found as
+        // the terminal finds them. (Half a minute at most: a shell that asks would never end.)
+        let path = userPath.map { "export PATH='\($0.replacingOccurrences(of: "'", with: "'\\''"))':\"$PATH\"; " } ?? ""
+        return Command.succeeds("/bin/bash", ["-lc", path + paths + command], timeout: 30)
     }
+
+    /// The PATH of the user's shell, started as a terminal starts it (read once).
+    static let userPath: String? = {
+        let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/bash"
+        // (fish joins a quoted PATH with ':' as the others do; a line of its own, after whatever
+        // the shell prints when it starts.)
+        guard let data = Command.output(shell, ["-ilc", "printf '\\n%s' \"$PATH\""], timeout: 10),
+            let text = String(data: data, encoding: .utf8),
+            let line = text.split(separator: "\n").last.map(String.init), line.contains("/")
+        else { return nil }
+        return line.trimmingCharacters(in: .whitespaces)
+    }()
 
     /// Already wired (Connected / Installed).
     public static func isConnected(_ key: String) -> Bool {
