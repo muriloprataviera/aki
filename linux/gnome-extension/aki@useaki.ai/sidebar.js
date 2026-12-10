@@ -836,21 +836,23 @@ function paintLiveItem(cr, box, st, hovered, target) {
 /** Card and tail as one outline (the Mac's TooltipSilhouette), in the actor's space. */
 function silhouette(cr, side, W, H, card) {
     const [across, out] = card.tail;
+    // (A card slid to stay on the screen keeps its tail at the ring.)
+    const sh = card.shift ?? 0;
     let cx = 0, cy = 0, t;
     switch (side) {
     case 'up':  // card above, tip down
-        t = {x: W / 2 - across / 2, y: H, w: across, h: out};
+        t = {x: W / 2 - across / 2 - sh, y: H, w: across, h: out};
         break;
     case 'down':
         cy = out;
-        t = {x: W / 2 - across / 2, y: 0, w: across, h: out};
+        t = {x: W / 2 - across / 2 - sh, y: 0, w: across, h: out};
         break;
     case 'left':  // card on the left, tip right
-        t = {x: W, y: H / 2 - across / 2, w: out, h: across};
+        t = {x: W, y: H / 2 - across / 2 - sh, w: out, h: across};
         break;
     default:  // right
         cx = out;
-        t = {x: 0, y: H / 2 - across / 2, w: out, h: across};
+        t = {x: 0, y: H / 2 - across / 2 - sh, w: out, h: across};
     }
     roundedRect(cr, cx, cy, W, H, card.radius);
     const pts = {
@@ -1470,7 +1472,9 @@ export class Sidebar {
         const aw = vertical ? W : W + out, ah = vertical ? H + out : H;
         const f = this._scene.frame;
         const [ax, ay] = [f.x + card.anchor[0], f.y + card.anchor[1]];
-        const at = {up: [ax - W / 2, ay - ah], down: [ax - W / 2, ay], left: [ax - aw, ay - H / 2], right: [ax, ay - H / 2]}[card.side];
+        // Slid to stay on the screen (the core says how far); the tail still points at its ring.
+        const sh = card.shift ?? 0;
+        const at = {up: [ax - W / 2 + sh, ay - ah], down: [ax - W / 2 + sh, ay], left: [ax - aw, ay - H / 2 + sh], right: [ax, ay - H / 2 + sh]}[card.side];
         this._cardOrigin = {down: [0, out], right: [out, 0]}[card.side] ?? [0, 0];
         this._card.set_position(Math.round(at[0]), Math.round(at[1]));
         this._card.set_size(Math.ceil(aw), Math.ceil(ah));

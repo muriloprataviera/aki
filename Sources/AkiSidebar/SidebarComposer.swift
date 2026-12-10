@@ -274,7 +274,25 @@ public enum SidebarComposer {
 
     // MARK: The scene
 
-    public static func scene(_ inputs: SidebarInputs, _ pointer: SidebarPointer) -> SidebarScene {
+    /// How far a card slides along the bar to stay 8 px inside the screen (0 when it fits);
+    /// never so far its tail leaves it. `height`: needed beside a side edge.
+    public static func cardShift(_ direction: TailDirection, anchor: CGPoint, width: Double, height: Double?,
+                                 frame: SceneRect, screen: SceneRect) -> Double {
+        let margin = 8.0, keep = Double(SidebarLayout.cardRadius + SidebarLayout.tailWidth / 2)
+        switch direction {
+        case .up, .down:
+            let left = frame.x + Double(anchor.x) - width / 2
+            let fitted = min(max(left, screen.x + margin), screen.x + screen.w - width - margin)
+            return min(max(fitted - left, -(width / 2 - keep)), width / 2 - keep)
+        case .leading, .trailing:
+            guard let height else { return 0 }
+            let top = frame.y + Double(anchor.y) - height / 2
+            let fitted = min(max(top, screen.y + margin), screen.y + screen.h - height - margin)
+            return min(max(fitted - top, -(height / 2 - keep)), height / 2 - keep)
+        }
+    }
+
+    public static func scene(_ inputs: SidebarInputs, _ pointer: SidebarPointer, cardHeight: Double? = nil) -> SidebarScene {
         let p = inputs.preferences
         let selection = inputs.selection
         let rings = inputs.rings(selection)
@@ -330,6 +348,10 @@ public enum SidebarComposer {
         if expanded, !pointer.dragging, let index, index < rings.count {
             card = SidebarCards.card(for: rings[index], index: index, layout: layout, inputs: inputs, selection: selection,
                                      pinned: pointer.pinned == index)
+            if let c = card {
+                card?.shift = cardShift(layout.tailDirection, anchor: CGPoint(x: c.anchor[0], y: c.anchor[1]), width: c.width,
+                                        height: cardHeight, frame: frame, screen: inputs.screen)
+            }
         }
         let input: [SceneRect] = expanded
             ? [SceneRect(layout.bodyRect(expanded: true).insetBy(dx: -16, dy: -16)), SceneRect(layout.wakeRect)]

@@ -448,7 +448,7 @@ public final class SidebarSession {
     }
 
     public var scene: SidebarScene {
-        var scene = SidebarComposer.scene(inputs, effectivePointer)
+        var scene = SidebarComposer.scene(inputs, effectivePointer, cardHeight: cardSize.map { Double($0.height) })
         scene.pinMenu = pinMenu()
         let selection = inputs.selection
         scene.sessions = inputs.terminals.enumerated()
@@ -511,11 +511,15 @@ public final class SidebarSession {
         guard let index = pointer.hovered ?? pointer.pinned, index < rings.count, let size = cardSize else { return nil }
         let slot = layout.cardSlot(index)
         let tail = SidebarLayout.tailLength, reach = SidebarLayout.tailGap + 4
+        // Slid as the scene slides it to stay on the screen.
+        let anchor = CGPoint(x: slot.midX, y: slot.midY)
+        let shift = CGFloat(SidebarComposer.cardShift(layout.tailDirection, anchor: anchor, width: Double(size.width),
+                                                      height: Double(size.height), frame: frame, screen: inputs.screen))
         switch layout.tailDirection {
-        case .up: return CGRect(x: slot.midX - size.width / 2, y: slot.maxY - tail - size.height, width: size.width, height: size.height + tail + reach)
-        case .down: return CGRect(x: slot.midX - size.width / 2, y: slot.minY - reach, width: size.width, height: size.height + tail + reach)
-        case .leading: return CGRect(x: slot.maxX - tail - size.width, y: slot.midY - size.height / 2, width: size.width + tail + reach, height: size.height)
-        case .trailing: return CGRect(x: slot.minX - reach, y: slot.midY - size.height / 2, width: size.width + tail + reach, height: size.height)
+        case .up: return CGRect(x: slot.midX - size.width / 2 + shift, y: slot.maxY - tail - size.height, width: size.width, height: size.height + tail + reach)
+        case .down: return CGRect(x: slot.midX - size.width / 2 + shift, y: slot.minY - reach, width: size.width, height: size.height + tail + reach)
+        case .leading: return CGRect(x: slot.maxX - tail - size.width, y: slot.midY - size.height / 2 + shift, width: size.width + tail + reach, height: size.height)
+        case .trailing: return CGRect(x: slot.minX - reach, y: slot.midY - size.height / 2 + shift, width: size.width + tail + reach, height: size.height)
         }
     }
 

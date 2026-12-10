@@ -172,7 +172,8 @@ public enum MarkSave {
                 // (Sent by hand: it goes once answered even with sending by itself off.)
                 var fields: [String: JSONValue] = ["delivery_held": .bool(true)]
                 if byHand { fields["delivery_by_hand"] = .bool(true) }
-                if all || mark["delivery_held_at"] == nil { fields["delivery_held_at"] = heldAt }
+                // (Asked for again by hand, it starts over; the automatic tries keep it.)
+                if all || byHand || mark["delivery_held_at"] == nil { fields["delivery_held_at"] = heldAt }
                 if all { fields.merge(["delivered_at": .null, "read_at": .null, "delivery_failed": .null]) { _, new in new } }
                 return fields
             }

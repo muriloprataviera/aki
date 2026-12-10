@@ -793,5 +793,15 @@ check(Screenshots.isScreenshot(URL(filePath: "/p/Screenshot From 2026-12-10 10-0
       && Screenshots.isScreenshot(URL(filePath: "/p/Screenshot 2026-10-10 at 15.30.00.png"))
       && !Screenshots.isScreenshot(URL(filePath: "/p/screenshot of the logo.png")), "screenshots named by GNOME or macOS are found")
 
+// A card by a ring near the screen's corner slides back onto it (its tail stays at the ring).
+do {
+    let screen = SceneRect(x: 0, y: 0, w: 1920, h: 1080)
+    let frame = SceneRect(x: 0, y: 980, w: 300, h: 100)
+    let shift = SidebarComposer.cardShift(.up, anchor: CGPoint(x: 40, y: 0), width: 226, height: nil, frame: frame, screen: screen)
+    check(shift > 0 && 40 - 113 + shift >= 0, "a card near the corner stays on the screen")
+    check(SidebarComposer.cardShift(.up, anchor: CGPoint(x: 900, y: 0), width: 226, height: nil, frame: SceneRect(x: 0, y: 980, w: 1920, h: 100), screen: screen) == 0,
+          "a card with room isn't moved")
+}
+
 print(failures == 0 ? "\nall checks passed" : "\n\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

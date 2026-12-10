@@ -192,6 +192,8 @@ public struct SceneCard: Codable, Equatable, Sendable {
     public var rim: RGBA = SidebarLook.nightLine.opacity(0)
     /// The highest it gets; past it, the blocks at the end are left out (nil: never cut).
     public var maxHeight: Double?
+    /// How far the card is slid along the bar to stay on the screen (its tail stays at `anchor`).
+    public var shift: Double = 0
     public var style = CardStyle()
 }
 
