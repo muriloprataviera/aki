@@ -472,7 +472,8 @@ enum SidebarHost {
                             "session_id": .string(target.id), "worktree": .string(target.worktree),
                             "delivered_at": .null, "read_at": .null,
                             // A send that failed or waited before was for the other session.
-                            "delivery_failed": .null, "delivery_held": .null,
+                            "delivery_failed": .null, "delivery_held": .null, "delivery_held_at": .null,
+                            "delivery_by_hand": .null,
                         ])
                     }
                     changed()

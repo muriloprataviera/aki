@@ -711,7 +711,8 @@ check(OrcaDelivery.draft(in: ["────", "❯ fix the header", "───�
       "a draft in the agent's box is seen; an empty box or its suggestion isn't")
 
 // History: the window's model, the same for every system.
-let historyNow = Date()
+// (Midday, so 26 hours back is always yesterday, whatever the time the checks run.)
+let historyNow = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
 let historyISO = ISO8601DateFormatter()
 let historyMarks: [Annotation] = [
     Annotation(["id": .string("h1"), "comment": .string("fix the title"), "status": .string("pending"),

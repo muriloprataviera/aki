@@ -220,7 +220,7 @@ final class SidebarModel {
     }
 
     @ObservationIgnored private var memo: (key: RingsKey, selection: RingSelection)?
-    @ObservationIgnored private var offMemo: (off: Set<String>, pids: [Int32], ids: Set<String>)?
+    @ObservationIgnored private var offMemo: (off: Set<String>, pids: [String], ids: Set<String>)?
 
     /// Which sessions get a ring and which wait in "+N" (the same on every system).
     private var selection: RingSelection {
@@ -239,7 +239,8 @@ final class SidebarModel {
         // The terminal apps switched off in Settings: only the Mac knows which app runs a session.
         // (Looked up once per change of the sessions or the setting: many looks a redraw.)
         let off = preferences.disconnectedApps
-        let pids = terminals.map(\.pid)
+        // Each session with its process (a /clear gives a new session in the same process).
+        let pids = terminals.map { "\($0.id)@\($0.pid)" }
         let disconnected: Set<String>
         if let known = offMemo, known.off == off, known.pids == pids {
             disconnected = known.ids
