@@ -215,6 +215,8 @@ enum SidebarHost {
                 let defaults = UserDefaults(suiteName: domain)
                 let prefs = SidebarPreferences.load(from: defaults)
                 feed.yield(.preferences(prefs))
+                // Sending by itself turned off: the waits under way stop too.
+                if !prefs.autoDeliver { Task { await courier.cancelWaits() } }
                 let language = defaults?.string(forKey: SettingsModel.Keys.language).flatMap(AppLanguage.init(rawValue:)) ?? .system
                 if language != L10n.language { feed.yield(.language(language)) }
                 guard barLock != nil else { continue }
@@ -383,6 +385,8 @@ enum SidebarHost {
         }
         if message.keys.contains("destination") {
             session.update { $0.destination = message["destination"] as? String }
+            // History numbers the sessions as the bar does, which depends on it.
+            if live { SendMailbox.writeDestination(message["destination"] as? String) }
         }
         if let marking = message["marking"] as? Bool {
             session.update {
@@ -563,6 +567,15 @@ actor Courier {
             }
             waits[id] = (token, task)
         }
+        publish()
+    }
+
+    /// Every wait under way, called off (sending by itself was turned off).
+    func cancelWaits() {
+        guard !waits.isEmpty else { return }
+        for (_, wait) in waits { wait.task.cancel() }
+        waits = [:]
+        deliverAt = [:]
         publish()
     }
 

@@ -1541,6 +1541,9 @@ export class Sidebar {
         case 'destination':
             if (action.id && this._settings.get_string('last-destination') !== action.id)
                 this._settings.set_string('last-destination', action.id);
+            // Marking's own choice too: the next marks go where the bar says.
+            if (action.id)
+                this._marking._destination = action.id;
             break;
         case 'menu':
             this._showMenu(action.menu ?? [], action.at ?? global.get_pointer());

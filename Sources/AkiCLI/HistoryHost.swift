@@ -100,7 +100,9 @@ enum HistoryHost {
 
     static func feed(all: [Annotation], terminals: [AgentTerminal], disk: DiskUsage?, domain: String) -> String {
         let prefs = SidebarPreferences.load(from: UserDefaults(suiteName: domain))
-        let selection = RingSelection(terminals: terminals, settings: prefs.ringSettings, selected: nil, now: Date())
+        // Numbered as the bar numbers them (its destination comes first when there are too many).
+        let selected = SendMailbox.barRunning() ? SendMailbox.destination() : nil
+        let selection = RingSelection(terminals: terminals, settings: prefs.ringSettings, selected: selected, now: Date())
         let keep = prefs.keepDays
         return encode(HistoryFeed.build(annotations: all, terminals: terminals, selection: selection,
                                         delivery: SendMailbox.barRunning() ? SendMailbox.states() : [:], keepDays: keep, disk: disk))

@@ -15,6 +15,9 @@ public enum MarkMoves {
         var fields = identity(of: target)
         fields["delivered_at"] = .null
         fields["read_at"] = .null
+        // A send that failed or waited before was for the other session: this one starts clean.
+        fields["delivery_failed"] = .null
+        fields["delivery_held"] = .null
         _ = try? await store.update(id, with: fields)
     }
 
@@ -24,7 +27,7 @@ public enum MarkMoves {
         guard let original = await store.get(id) else { return }
         var fields = original.fields
         for key in ["id", "created_at", "updated_at", "size_bytes", "delivered_at", "read_at", "image_path",
-                    "resolved_at", "resolution"] { fields[key] = nil }
+                    "resolved_at", "resolution", "delivery_failed", "delivery_held"] { fields[key] = nil }
         fields.merge(identity(of: target)) { _, new in new }
         fields["status"] = .string("pending")
         guard let copy = try? await store.upsert(Annotation(fields)) else { return }

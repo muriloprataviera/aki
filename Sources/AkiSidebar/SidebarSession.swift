@@ -340,7 +340,7 @@ public final class SidebarSession {
             return [SidebarAction("rename", id: arg, text: SidebarProjects.label(arg, given: prefs.projectNames,
                 worktree: inputs.terminals.first { SidebarProjects.key(of: $0) == arg }?.worktree))]
         case "projectname":
-            let parts = arg.split(separator: "|", maxSplits: 1).map(String.init)
+            let parts = arg.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             guard parts.count == 2 else { return [] }
             let name = parts[1].trimmingCharacters(in: .whitespaces)
             if name.isEmpty { prefs.projectNames[parts[0]] = nil } else { prefs.projectNames[parts[0]] = name }

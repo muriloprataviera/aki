@@ -103,6 +103,15 @@ enum SendMailbox {
         }
     }
 
+    /// The session marks go to, as the bar has it (History numbers the sessions with it).
+    static func destinationURL(_ home: AkiHome = .default) -> URL { home.url.appending(path: "destination") }
+    static func writeDestination(_ id: String?, home: AkiHome = .default) {
+        try? Data((id ?? "").utf8).write(to: destinationURL(home), options: .atomic)
+    }
+    static func destination(home: AkiHome = .default) -> String? {
+        (try? String(contentsOf: destinationURL(home), encoding: .utf8)).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     static func write(_ states: [String: DeliveryState], home: AkiHome = .default) {
         guard let data = try? JSONEncoder().encode(States(states: states)) else { return }
         try? data.write(to: statesURL(home), options: .atomic)

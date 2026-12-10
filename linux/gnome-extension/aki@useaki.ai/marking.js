@@ -503,9 +503,14 @@ export class Marking {
             if (failed.length) {
                 this.queue.unshift(...failed);
                 Main.notify('Aki', _('This session closed. Choose another destination.'));
-            } else if (later) {
-                // How the send goes shows on the bar (as on the Mac).
-                this.deliverLater(this.lastResult.sessions ?? []);
+            }
+            // The ones saved go anyway (some failing doesn't hold back the rest); how the send
+            // goes shows on the bar (as on the Mac).
+            if (later) {
+                if (this.lastResult.sessions?.length)
+                    this.deliverLater(this.lastResult.sessions);
+            } else if (failed.length) {
+                // (Said above.)
             } else if ((this.lastResult.sessions ?? []).some(id => !(this.lastResult.delivered ?? []).includes(id) && !(this.lastResult.held ?? []).includes(id))) {
                 // Saved, not typed yet: Aki tries again in a moment.
                 Main.notify('Aki', `${_("Couldn't find its tab")}${names ? ` · ${names}` : ''}`);
