@@ -571,8 +571,10 @@ private struct Builder {
             if flashed || launching {
                 let hue = selection.number(of: t.id).map { SidebarLook.hue(number: $0) } ?? SidebarLook.hue(for: t.id)
                 add(scaled(shape(id + ".glow", .circle, c.x, c.y) {
-                    $0.r = ringSize / 2
-                    $0.fill = hue.opacity(0.9)
+                    // A glow around the ring's edge (the Mac's coloured shadow), its middle dark.
+                    $0.r = ringSize / 2 - track / 2
+                    $0.stroke = hue.opacity(0.9)
+                    $0.lineWidth = track
                     $0.shadow = SceneShadow(color: hue.opacity(0.9), radius: launching ? 16 : 10)
                     // Over the bar's body, under the ring (the Mac's coloured shadow).
                     $0.z = 0

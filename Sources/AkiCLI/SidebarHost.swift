@@ -401,8 +401,9 @@ enum SidebarHost {
         if let ids = message["deliverLater"] as? [String] {
             // The bar opens a moment and their rings pulse (the Mac's showDelivery).
             session.flash(ids)
-            let prefs = session.inputs.preferences
-            Task { await courier.later(ids, auto: prefs.autoDeliver, wait: Double(prefs.waitIdleSeconds)) }
+            // Sent from marking: straight into each session's tab, busy or not, as the Mac's
+            // didSend (the wait is only for marks that come in another way).
+            Task { await courier.now(ids) }
         }
 
         // What the core does itself; the rest goes to the shell.

@@ -109,6 +109,8 @@ function parseArgs(argv) {
             out.sessions = true;
         else if (argv[i] === '--toggle')
             out.toggle = true;
+        else if (argv[i] === '--quit')
+            out.quit = true;
     }
     return out;
 }
@@ -185,7 +187,20 @@ class HistoryWindow {
         this.stack.add_named(this._marksPage(), 'marks');
         this.stack.add_named(this._sessionsPage(), 'sessions');
         root.append(this.stack);
-        this._watch();
+        // Closed, it only hides (as the Mac's panel): open again, it's there at once at the
+        // size it had; its feed rests while it's hidden.
+        this.window.connect('close-request', () => {
+            this.window.visible = false;
+            this.proc?.force_exit();
+            this.proc = null;
+            return true;
+        });
+        // The sessions tab, every 30 s while it shows.
+        GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 30, () => {
+            if (this.tab === 'sessions' && this.window.visible)
+                this._loadSessions();
+            return GLib.SOURCE_CONTINUE;
+        });
     }
 
     // MARK: Header (both tabs)
@@ -252,6 +267,8 @@ class HistoryWindow {
             this.filters.session = args.session ?? null;
             this._render();
         }
+        if (!this.proc)
+            this._watch();
         this.window.present();
     }
 
@@ -866,7 +883,7 @@ class HistoryWindow {
             } catch (e) {
                 return;
             }
-            if (line === null)
+            if (line === null || this.proc !== proc)
                 return;
             try {
                 this.feed = JSON.parse(line);
@@ -882,18 +899,6 @@ class HistoryWindow {
             next();
         });
         next();
-        // Closed, it only hides (as the Mac's panel): open again, it's there at once, its
-        // size kept and its feed still running.
-        this.window.connect('close-request', () => {
-            this.window.visible = false;
-            return true;
-        });
-        // The sessions tab, every 30 s while it shows.
-        GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 30, () => {
-            if (this.tab === 'sessions')
-                this._loadSessions();
-            return GLib.SOURCE_CONTINUE;
-        });
     }
 
     async _refresh() {
@@ -913,6 +918,12 @@ app.connect('command-line', (a, cmdline) => {
             MARK_KEYS = args.markKeys;
         if (args.historyKeys)
             HISTORY_KEYS = args.historyKeys;
+        // Aki quits: so does History, hidden or not.
+        if (args.quit) {
+            win?.proc?.force_exit();
+            a.quit();
+            return;
+        }
         if (!win) {
             Adw.StyleManager.get_default().color_scheme = Adw.ColorScheme.FORCE_DARK;
             const css = new Gtk.CssProvider();

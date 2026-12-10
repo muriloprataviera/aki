@@ -73,6 +73,22 @@ export default class AkiExtension extends Extension {
 
     /** History, its own window (history.js): one session's marks, the sessions tab, or all.
      * A second call goes to the window already open. */
+    /** History, if it's running (it only hides when closed), quits too. */
+    _quitHistory() {
+        let running = false;
+        try {
+            [running] = Gio.DBus.session.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+                'NameHasOwner', new GLib.Variant('(s)', ['ai.useaki.Aki.History']), null, Gio.DBusCallFlags.NONE, 500, null).deepUnpack();
+        } catch (e) {}
+        if (!running)
+            return;
+        try {
+            Gio.Subprocess.new(['gjs', '-m', GLib.build_filenamev([this.path, 'history.js']), '--quit'], Gio.SubprocessFlags.NONE);
+        } catch (e) {
+            logError(e, 'Aki history');
+        }
+    }
+
     _openHistory(id, toggle = false) {
         const aki = this._aki.path;
         if (!aki) {
@@ -149,6 +165,7 @@ export default class AkiExtension extends Extension {
     }
 
     disable() {
+        this._quitHistory();
         global.display.disconnect(this._windowCreated);
         Main.wm.removeKeybinding('mark');
         Main.wm.removeKeybinding('history');
@@ -174,6 +191,7 @@ export default class AkiExtension extends Extension {
 
     /** Everything off for this session; the extension stays on, so Aki is back at login. */
     _quitForNow() {
+        this._quitHistory();
         Main.wm.removeKeybinding('mark');
         Main.wm.removeKeybinding('history');
         this._indicator?.destroy();

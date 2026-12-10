@@ -395,9 +395,10 @@ export class Marking {
         if (symbol === Clutter.KEY_Return || symbol === Clutter.KEY_KP_Enter) {
             if ((event.get_state() & Clutter.ModifierType.SHIFT_MASK) !== 0)
                 return Clutter.EVENT_PROPAGATE; // a line break in the comment
-            // ⏎ with nothing written sends everything (as on the Mac); with words, queues it.
+            // ⏎ with nothing written sends everything (as on the Mac); with words, queues it;
+            // with no mark being written, only Ctrl+⏎ sends.
             const empty = !(this._entry?.get_text().trim());
-            if (control || (this._editing && empty) || (!this._editing && this.queue.length))
+            if (control || (this._editing && empty))
                 this.sendAll();
             else
                 this._commit(true);
