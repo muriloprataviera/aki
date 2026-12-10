@@ -144,7 +144,7 @@ public enum MarkSave {
     /// `all`: every mark still open goes again, even those typed once (History's send again).
     public static func deliver(to sessions: [String], store: AnnotationStore, aki: String,
                                terminals known: [AgentTerminal]? = nil, home: AkiHome = .default, all: Bool = false,
-                               byHand: Bool = true) async -> Delivery {
+                               byHand: Bool = true, only: Set<String>? = nil) async -> Delivery {
         let pending = await store.list(.init(status: "pending")).annotations
         let terminals = known ?? AgentSessions.terminals(pending: pending)
         var result = Delivery()
@@ -157,8 +157,10 @@ public enum MarkSave {
             let pending = await store.list(.init(status: "pending")).annotations
             // Not delivered and not read yet (a mark the agent already read is never typed again).
             // (Nor one whose typing broke off midway: it may be in the box already.)
-            let open = pending.filter { $0["session_id"]?.string == id && (all || ($0["delivered_at"]?.string == nil
+            let candidates = pending.filter { $0["session_id"]?.string == id && (all || ($0["delivered_at"]?.string == nil
                 && $0["read_at"]?.string == nil && $0["delivery_failed"] != .bool(true))) }
+            // (`only`: just these marks — the held ones allowed to go — read again under the lock.)
+            let open = only.map { only in candidates.filter { only.contains($0.id) } } ?? candidates
             let ids = open.map(\.id)
             guard !ids.isEmpty else { continue }
             // Held for later: a send of all of them (History's resend) keeps that intent, so the
@@ -220,7 +222,10 @@ public enum MarkSave {
             terminals.contains { $0.id == id && $0.state != .waiting }
         }
         guard !ready.isEmpty else { return [] }
-        return await deliver(to: ready.sorted(), store: store, aki: aki, terminals: terminals).reached
+        // Only the held marks allowed to go, and as the automatic tries they are (one asked for
+        // by hand stays so; one that wasn't doesn't become so).
+        return await deliver(to: ready.sorted(), store: store, aki: aki, terminals: terminals,
+                             byHand: false, only: Set(held.map(\.id))).reached
     }
 
     /// The session with exactly these marks as its pending ones (oldest first by id,
