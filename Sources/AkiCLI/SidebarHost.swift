@@ -418,7 +418,7 @@ enum SidebarHost {
             switch live || ["deliver", "search"].contains(action.action) ? action.action : "" {
             case "deliver":
                 // Typing into its tab takes a moment: the bar goes on meanwhile.
-                if let id = action.id { Task { await courier.now([id]) } }
+                if let id = action.id { Task { await courier.now([id], retry: true) } }
             case "open":
                 // Its Orca tab first; then the shell brings the window that runs it to the front
                 // (Orca's, or any other terminal's), found from the session's process.
@@ -510,6 +510,8 @@ actor Courier {
     private let shares: Bool
     /// Sessions whose next send takes every open mark again (History's arrow).
     private var sendAll: Set<String> = []
+    /// Sessions whose card button asked: marks whose typing broke off go again too.
+    private var retry: Set<String> = []
     private var delivery: [String: DeliveryState] = [:]
     private var deliverAt: [String: DeliverWindow] = [:]
     private var sending: Set<String> = []
@@ -534,8 +536,9 @@ actor Courier {
     }
 
     /// "Send now": straight into each session's tab, busy or not.
-    func now(_ ids: [String], all: Bool = false) async {
+    func now(_ ids: [String], all: Bool = false, retry: Bool = false) async {
         if all { sendAll.formUnion(ids) }
+        if retry { self.retry.formUnion(ids) }
         for id in ids {
             waits[id]?.task.cancel()
             waits[id] = nil
@@ -603,8 +606,9 @@ actor Courier {
         repeat {
             sendAfter.remove(id)
             let all = sendAll.remove(id) != nil
+            let retryFailed = retry.remove(id) != nil
             if live {
-                let result = await MarkSave.deliver(to: [id], store: store, aki: selfCommand, all: all, byHand: byHand)
+                let result = await MarkSave.deliver(to: [id], store: store, aki: selfCommand, all: all, byHand: byHand, retryFailed: retryFailed)
                 // (Nothing left to send, or another Aki sending it: no word on the button.)
                 delivery[id] = result.reached.contains(id) ? .sent : result.held.contains(id) ? .held
                     : result.failed.contains(id) ? .failed : nil

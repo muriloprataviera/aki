@@ -144,7 +144,7 @@ public enum MarkSave {
     /// `all`: every mark still open goes again, even those typed once (History's send again).
     public static func deliver(to sessions: [String], store: AnnotationStore, aki: String,
                                terminals known: [AgentTerminal]? = nil, home: AkiHome = .default, all: Bool = false,
-                               byHand: Bool = true, only: Set<String>? = nil) async -> Delivery {
+                               byHand: Bool = true, only: Set<String>? = nil, retryFailed: Bool = false) async -> Delivery {
         let pending = await store.list(.init(status: "pending")).annotations
         let terminals = known ?? AgentSessions.terminals(pending: pending)
         var result = Delivery()
@@ -157,10 +157,10 @@ public enum MarkSave {
             let pending = await store.list(.init(status: "pending")).annotations
             // Not delivered and not read yet (a mark the agent already read is never typed again).
             // (Nor one whose typing broke off midway: it may be in the box already.)
-            // (A send asked for by hand tries again one whose typing broke off before: you
-            // know whether it's in the box; the automatic ones never repeat it.)
+            // (`retryFailed`: the card's send button tries again one whose typing broke off
+            // before — you know whether it's in the box; nothing else ever repeats it.)
             let candidates = pending.filter { $0["session_id"]?.string == id && (all || ($0["delivered_at"]?.string == nil
-                && $0["read_at"]?.string == nil && (byHand || $0["delivery_failed"] != .bool(true)))) }
+                && $0["read_at"]?.string == nil && (retryFailed || $0["delivery_failed"] != .bool(true)))) }
             // (`only`: just these marks — the held ones allowed to go — read again under the lock.)
             let open = only.map { only in candidates.filter { only.contains($0.id) } } ?? candidates
             let ids = open.map(\.id)
@@ -177,6 +177,7 @@ public enum MarkSave {
                 // (Asked for again by hand, it starts over; the automatic tries keep it.)
                 if all || byHand || mark["delivery_held_at"] == nil { fields["delivery_held_at"] = heldAt }
                 if all { fields.merge(["delivered_at": .null, "read_at": .null, "delivery_failed": .null]) { _, new in new } }
+                if retryFailed { fields["delivery_failed"] = .null }
                 return fields
             }
             if terminal.state == .waiting {
