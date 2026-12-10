@@ -162,13 +162,17 @@ public enum MarkSave {
             guard !ids.isEmpty else { continue }
             // Held for later: a send of all of them (History's resend) keeps that intent, so the
             // ones that went before count as not sent yet and go when the session is free.
-            // (When it was held: the half hour it's tried for counts from then.)
+            // (When it was first held, or asked for again by hand: the half hour it's tried for
+            // counts from then; the automatic tries after it don't move it.)
             let heldAt = JSONValue.string(ISO8601DateFormatter().string(from: Date()))
-            let hold: [String: JSONValue] = all
-                ? ["delivery_held": .bool(true), "delivery_held_at": heldAt, "delivered_at": .null, "read_at": .null, "delivery_failed": .null]
-                : ["delivery_held": .bool(true), "delivery_held_at": heldAt]
+            func hold(_ mark: Annotation) -> [String: JSONValue] {
+                var fields: [String: JSONValue] = ["delivery_held": .bool(true)]
+                if all || mark["delivery_held_at"] == nil { fields["delivery_held_at"] = heldAt }
+                if all { fields.merge(["delivered_at": .null, "read_at": .null, "delivery_failed": .null]) { _, new in new } }
+                return fields
+            }
             if terminal.state == .waiting {
-                for mark in ids { _ = try? await store.update(mark, with: hold) }
+                for mark in open { _ = try? await store.update(mark.id, with: hold(mark)) }
                 result.held.append(id)
                 continue
             }
@@ -179,7 +183,7 @@ public enum MarkSave {
             case .sent: break
             case .notFound:
                 // Nothing typed (no Orca, no tab yet): tried again with the held ones.
-                for mark in ids { _ = try? await store.update(mark, with: hold) }
+                for mark in open { _ = try? await store.update(mark.id, with: hold(mark)) }
                 result.failed.append(id)
                 continue
             case .failed:
@@ -189,7 +193,7 @@ public enum MarkSave {
                 continue
             }
             let now = ISO8601DateFormatter().string(from: Date())
-            for mark in ids { _ = try? await store.update(mark, with: ["delivered_at": .string(now), "delivery_held": .null]) }
+            for mark in ids { _ = try? await store.update(mark, with: ["delivered_at": .string(now), "delivery_held": .null, "delivery_held_at": .null]) }
             result.reached.append(id)
         }
         return result
