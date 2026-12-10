@@ -787,5 +787,11 @@ do {
     check(project.order == ["a", "d", "b", "c"] && project.carried == [1, 2], "a project dragged by its name carries its sessions")
 }
 
+// GNOME's screenshot names count too, the Mac's still do, and a picture merely named so doesn't.
+check(Screenshots.isScreenshot(URL(filePath: "/p/Screenshot From 2026-12-10 10-04-23.png"))
+      && Screenshots.isScreenshot(URL(filePath: "/p/Captura de tela de 2026-12-10 10-04-23.png"))
+      && Screenshots.isScreenshot(URL(filePath: "/p/Screenshot 2026-10-10 at 15.30.00.png"))
+      && !Screenshots.isScreenshot(URL(filePath: "/p/screenshot of the logo.png")), "screenshots named by GNOME or macOS are found")
+
 print(failures == 0 ? "\nall checks passed" : "\n\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

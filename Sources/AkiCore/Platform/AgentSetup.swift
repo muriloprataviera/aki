@@ -9,8 +9,11 @@ public enum AgentSetup {
     static let paths = #"export PATH="$HOME/.local/bin:$HOME/.claude/local:/usr/local/bin:$PATH"; "#
 
     static func shell(_ command: String) -> Bool {
-        // (Half a minute at most: a login shell that asks something would never end.)
-        Command.succeeds("/bin/bash", ["-lc", paths + command], timeout: 30)
+        // The user's own shell, as a terminal starts it (login and interactive), so what it
+        // sets up (nvm, a zsh PATH…) finds `claude` and `codex` as the terminal does.
+        // (Half a minute at most: a shell that asks something would never end.)
+        let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/bash"
+        return Command.succeeds(shell, ["-ilc", paths + command], timeout: 30)
     }
 
     /// Already wired (Connected / Installed).

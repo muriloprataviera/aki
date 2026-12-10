@@ -120,8 +120,14 @@ public final class SidebarSession {
         relayout()
         // The rings moved: what's under the pointer is found again.
         if rings.map(\.id) != before {
-            if let pinned = pointer.pinned, pinned >= rings.count { pointer.pinned = nil }
-            if let hovered = pointer.hovered, hovered >= rings.count { pointer.hovered = nil }
+            // The open card stays with its own ring wherever it went (gone with it, it closes).
+            let ids = rings.map(\.id)
+            func follow(_ index: Int?) -> Int? {
+                guard let index, index < before.count else { return nil }
+                return ids.firstIndex(of: before[index])
+            }
+            pointer.pinned = follow(pointer.pinned)
+            pointer.hovered = follow(pointer.hovered)
             if let last = lastPoint { moved(last) }
         }
     }

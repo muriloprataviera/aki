@@ -160,8 +160,12 @@ public enum MarkSave {
                 && $0["read_at"]?.string == nil && $0["delivery_failed"] != .bool(true))) }
             let ids = open.map(\.id)
             guard !ids.isEmpty else { continue }
+            // Held for later: a send of all of them (History's resend) keeps that intent, so the
+            // ones that went before count as not sent yet and go when the session is free.
+            let hold: [String: JSONValue] = all ? ["delivery_held": .bool(true), "delivered_at": .null, "read_at": .null]
+                : ["delivery_held": .bool(true)]
             if terminal.state == .waiting {
-                for mark in ids { _ = try? await store.update(mark, with: ["delivery_held": .bool(true)]) }
+                for mark in ids { _ = try? await store.update(mark, with: hold) }
                 result.held.append(id)
                 continue
             }
@@ -172,7 +176,7 @@ public enum MarkSave {
             case .sent: break
             case .notFound:
                 // Nothing typed (no Orca, no tab yet): tried again with the held ones.
-                for mark in ids { _ = try? await store.update(mark, with: ["delivery_held": .bool(true)]) }
+                for mark in ids { _ = try? await store.update(mark, with: hold) }
                 result.failed.append(id)
                 continue
             case .failed:

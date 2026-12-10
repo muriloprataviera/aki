@@ -459,6 +459,7 @@ enum SidebarHost {
                 guard ids.count == 2,
                     let source = session.inputs.terminals.first(where: { $0.id == ids[0] }),
                     let target = session.inputs.terminals.first(where: { $0.id == ids[1] }) else { break }
+                let prefs = session.inputs.preferences
                 Task.detached {
                     let pending = await store.list(.init(status: "pending")).annotations
                     for mark in pending
@@ -469,11 +470,13 @@ enum SidebarHost {
                             "agent": .string(target.agent.rawValue), "session_name": .string(target.name), "terminal_app": .null,
                             "session_id": .string(target.id), "worktree": .string(target.worktree),
                             "delivered_at": .null, "read_at": .null,
+                            // A send that failed or waited before was for the other session.
+                            "delivery_failed": .null, "delivery_held": .null,
                         ])
                     }
                     changed()
                     // …and go to it, as new marks do.
-                    await courier.later([target.id], auto: true, wait: 3)
+                    await courier.later([target.id], auto: prefs.autoDeliver, wait: Double(prefs.waitIdleSeconds))
                 }
             default:
                 forShell.append(action)
