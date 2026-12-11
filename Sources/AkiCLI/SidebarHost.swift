@@ -428,8 +428,11 @@ enum SidebarHost {
                     forShell.append(action)
                     continue
                 }
-                let tab = OrcaDelivery.show(terminal)
-                forShell.append(SidebarAction("open", id: tab ? "tab" : nil, text: String(terminal.pid)))
+                // (Orca can take seconds to answer: the bar goes on meanwhile.)
+                Task.detached {
+                    let tab = OrcaDelivery.show(terminal)
+                    feed.yield(.act(SidebarAction("open", id: tab ? "tab" : nil, text: String(terminal.pid))))
+                }
             case "resolve":
                 if let id = action.id, let terminal = session.inputs.terminals.first(where: { $0.id == id }) {
                     let marks = terminal.pendingIDs

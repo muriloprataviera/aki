@@ -56,7 +56,8 @@ public final class SidebarSession {
     public var pressing: Bool { press != nil || reorderPress != nil }
     /// A press on a session's ring or a project's name: dragged, it moves it.
     private var reorderPress: (screen: CGPoint, id: String)?
-    private var lastClick: (index: Int, at: Date)?
+    /// The ring clicked last, by its session (its place can change between two clicks).
+    private var lastClick: (key: String, at: Date)?
     private var lastCardClick: (key: String, at: Date)?
     private var jumpingUntil: Date?
     /// The pulse on rings that just received marks, and the fold after it.
@@ -643,8 +644,9 @@ public final class SidebarSession {
             }
             return []
         }
-        let isDouble = lastClick.map { $0.index == index && now.timeIntervalSince($0.at) < Self.doubleClick } ?? false
-        lastClick = isDouble ? nil : (index, now)
+        let key: String = if case .terminal(let t) = rings[index] { t.id } else { "#\(index)" }
+        let isDouble = lastClick.map { $0.key == key && now.timeIntervalSince($0.at) < Self.doubleClick } ?? false
+        lastClick = isDouble ? nil : (key, now)
         if case .terminal(let terminal) = rings[index] {
             // Twice: go to it (its Orca tab).
             if isDouble {
@@ -657,8 +659,11 @@ public final class SidebarSession {
             // Once: it's where new marks go, and its card stays open.
             inputs.destination = terminal.id
             relayout()
-            pointer.pinned = index
-            pointer.hovered = index
+            // (Choosing it can change the rings shown — one from the "+N" comes out: its card
+            // is the one at its new place.)
+            let place = rings.firstIndex { if case .terminal(let t) = $0 { t.id == terminal.id } else { false } } ?? index
+            pointer.pinned = place
+            pointer.hovered = place
             return [SidebarAction("destination", id: terminal.id)]
         }
         pointer.pinned = pointer.pinned == index ? nil : index
