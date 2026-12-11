@@ -552,6 +552,8 @@ public final class SidebarSession {
 
         let inside = layout.bodyRect(expanded: true).insetBy(dx: -16, dy: -16).contains(point) || layout.wakeRect.contains(point)
             || overCard || pointer.orb != nil
+            // (A project's name sits past the body: on it, or moving rings, the bar stays.)
+            || reorderPress != nil || pointer.reorder != nil || projectName(at: point) != nil
         pointer.inside = inside
         // A card opened by a click: stays while you're around, goes 3 s after you leave.
         if pointer.pinned != nil, !inside {

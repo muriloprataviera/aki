@@ -1028,6 +1028,8 @@ export class Sidebar {
         const path = this._aki.path;
         if (!path || this._stopped)
             return;
+        // A new process knows no card size yet: the next card's is sent again.
+        this._sentCard = null;
         try {
             this._process = Gio.Subprocess.new([path, 'sidebar'],
                 Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
