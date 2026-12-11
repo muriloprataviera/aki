@@ -124,28 +124,33 @@ enum HistoryHost {
             // went or is done; then the session gets them (after the usual wait).
             guard let target = rest.first, let terminal = Self.terminals().first(where: { $0.id == target }) else { return }
             await MarkMoves.moveOrCopy(Array(rest.dropFirst()), to: terminal, store: store)
-            // The bar's courier sends them after its wait (and its button counts down).
-            if SendMailbox.barRunning(), SendMailbox.post(.init(later: [target])) { return }
+            // (A test: never through the real bar either.)
             if fixture {
                 print("dry-run deliver \(target)")
                 return
             }
+            // The bar's courier sends them after its wait (and its button counts down).
+            if SendMailbox.barRunning(), SendMailbox.post(.init(later: [target])) { return }
             try? await Task.sleep(for: .seconds(3))
             _ = await MarkSave.deliver(to: [terminal.id], store: store, aki: selfCommand)
         case "resend":
             guard let id = rest.first else { return }
-            if SendMailbox.barRunning(), SendMailbox.post(.init(now: [id], all: true)) {
-                print("posted")
-                return
-            }
             if fixture {
                 print("dry-run resend \(id)")
+                return
+            }
+            if SendMailbox.barRunning(), SendMailbox.post(.init(now: [id], all: true)) {
+                print("posted")
                 return
             }
             let result = await MarkSave.deliver(to: [id], store: store, aki: selfCommand, all: true)
             print(result.reached.contains(id) ? "sent" : result.held.contains(id) ? "held" : "failed")
         case "open":
             // The bar brings its window up (Orca's tab, or any terminal); without a bar, Orca's tab.
+            if fixture {
+                print("dry-run open \(rest.first ?? "")")
+                return
+            }
             if let id = rest.first, SendMailbox.barRunning(), SendMailbox.post(.init(open: id)) {
                 print("opened")
                 return

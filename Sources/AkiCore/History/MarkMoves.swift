@@ -56,7 +56,8 @@ public enum MarkMoves {
             // that just went is copied, not moved).
             await MarkSave.whileNotSending(first["session_id"]?.string ?? "-", home: home) {
                 guard let mark = await store.get(id) else { return }
-                if mark.status == "completed" || mark["delivered_at"]?.string != nil {
+                // (One the agent already read — `aki list`, MCP — went too: it stays under its session.)
+                if mark.status == "completed" || mark["delivered_at"]?.string != nil || mark["read_at"]?.string != nil {
                     await copy(id, to: target, store: store)
                 } else {
                     await move(id, to: target, store: store)

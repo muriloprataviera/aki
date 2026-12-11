@@ -215,8 +215,12 @@ enum SettingsHost {
                 rescan()
             }
         case "quit":
-            // The bar quits Aki (for this session): asked through its outbox.
-            _ = SendMailbox.post(.init(quit: true))
+            // The bar quits Aki (for this session): asked through its outbox. (Not from a test.)
+            if ProcessInfo.processInfo.environment["AKI_SIDEBAR_FIXTURE"] != nil {
+                print("dry-run quit")
+            } else {
+                _ = SendMailbox.post(.init(quit: true))
+            }
         case "search":
             rescan()
             connections()
