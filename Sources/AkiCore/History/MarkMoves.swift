@@ -48,14 +48,19 @@ public enum MarkMoves {
 
     /// Several marks to one session: each moves, or goes again as a copy when it already
     /// went or is done.
-    public static func moveOrCopy(_ ids: [String], to target: AgentTerminal, store: AnnotationStore) async {
-        let all = await store.list(.init()).annotations
+    public static func moveOrCopy(_ ids: [String], to target: AgentTerminal, store: AnnotationStore,
+                                  home: AkiHome = .default) async {
         for id in ids {
-            guard let mark = all.first(where: { $0.id == id }) else { continue }
-            if mark.status == "completed" || mark["delivered_at"]?.string != nil {
-                await copy(id, to: target, store: store)
-            } else {
-                await move(id, to: target, store: store)
+            guard let first = await store.get(id) else { continue }
+            // Decided with no send to its session under way, on the mark as it is then (one
+            // that just went is copied, not moved).
+            await MarkSave.whileNotSending(first["session_id"]?.string ?? "-", home: home) {
+                guard let mark = await store.get(id) else { return }
+                if mark.status == "completed" || mark["delivered_at"]?.string != nil {
+                    await copy(id, to: target, store: store)
+                } else {
+                    await move(id, to: target, store: store)
+                }
             }
         }
     }

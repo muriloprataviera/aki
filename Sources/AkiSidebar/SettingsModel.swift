@@ -334,7 +334,8 @@ public struct SettingsModel: Codable, Equatable, Sendable {
         }
         items.append(off(accent))
         items.append(caption("theme-note", L10n.t("Automatic follows the system's light or dark look. The accent marks what's chosen and what needs you; \"Aki\" is the brand's red.")))
-        items.append(choice("shape", L10n.t("Shape"), key: K.barShape, p.barShape, style: "segmented") { $0.title })
+        // (The flares' outline isn't drawn here yet: the card only, till it is.)
+        items.append(off(choice("shape", L10n.t("Shape"), key: K.barShape, p.barShape, style: "segmented") { $0.title }))
         items.append(caption("shape-note", L10n.t("A card with four round corners, or flares that hug the screen edge.")))
         items.append(choice("size", L10n.t("Size"), key: K.size, p.size, style: "segmented") { $0.title })
         items.append(caption("size-note", L10n.t("Scales the rings and the bar together. The card keeps its size.")))

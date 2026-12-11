@@ -261,6 +261,16 @@ public enum MarkSave {
 
 /// An exclusive lock on a file in ~/.aki, one per session, held while its marks are
 /// delivered (released when the process ends, whatever happens).
+extension MarkSave {
+    /// `body` once no send to `session` is under way (and none starts meanwhile): a mark
+    /// moved off it is never then recorded as delivered by a send that only reached it.
+    public static func whileNotSending<T>(_ session: String, home: AkiHome = .default, _ body: () async -> T) async -> T {
+        let lock = SessionLock(session, home: home)
+        defer { lock?.release() }
+        return await body()
+    }
+}
+
 final class SessionLock {
     private let fd: Int32
 

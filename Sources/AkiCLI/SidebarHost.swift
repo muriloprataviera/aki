@@ -464,6 +464,8 @@ enum SidebarHost {
                     let target = session.inputs.terminals.first(where: { $0.id == ids[1] }) else { break }
                 let prefs = session.inputs.preferences
                 Task.detached {
+                  // (With no send to the first session under way: none then marks them delivered.)
+                  await MarkSave.whileNotSending(source.id) {
                     let pending = await store.list(.init(status: "pending")).annotations
                     for mark in pending
                     where mark["session_id"]?.string == source.id
@@ -478,6 +480,7 @@ enum SidebarHost {
                             "delivery_by_hand": .null,
                         ])
                     }
+                  }
                     changed()
                     // …and go to it, as new marks do.
                     await courier.later([target.id], auto: prefs.autoDeliver, wait: Double(prefs.waitIdleSeconds))
