@@ -152,7 +152,7 @@ public enum MarkSave {
             guard let terminal = terminals.first(where: { $0.id == id }) else { continue }
             // One delivery per session at a time, across processes (the watcher's held
             // marks and a new send can meet): the second sees the first's marks delivered.
-            guard let lock = SessionLock(id, home: home) else { continue }
+            guard let lock = await SessionLock.acquire(id, home: home) else { continue }
             defer { lock.release() }
             let pending = await store.list(.init(status: "pending")).annotations
             // Not delivered and not read yet (a mark the agent already read is never typed again).
@@ -265,7 +265,7 @@ extension MarkSave {
     /// `body` once no send to `session` is under way (and none starts meanwhile): a mark
     /// moved off it is never then recorded as delivered by a send that only reached it.
     public static func whileNotSending<T>(_ session: String, home: AkiHome = .default, _ body: () async -> T) async -> T {
-        let lock = SessionLock(session, home: home)
+        let lock = await SessionLock.acquire(session, home: home)
         defer { lock?.release() }
         return await body()
     }
@@ -274,16 +274,27 @@ extension MarkSave {
 final class SessionLock {
     private let fd: Int32
 
-    init?(_ session: String, home: AkiHome) {
+    private init?(_ session: String, home: AkiHome, _ unused: Void) {
         let folder = home.url.appending(path: "locks")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = session.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" }
         fd = open(folder.appending(path: "deliver-\(String(name)).lock").path, O_CREAT | O_RDWR, 0o600)
         guard fd >= 0 else { return nil }
-        guard flock(fd, LOCK_EX) == 0 else {
-            close(fd)
-            return nil
+    }
+
+    /// Held once the session's other send or move is over. Waited for by trying again
+    /// every 50 ms, never by blocking a thread (the one holding it may need that thread
+    /// to finish and let go).
+    static func acquire(_ session: String, home: AkiHome) async -> SessionLock? {
+        guard let lock = SessionLock(session, home: home, ()) else { return nil }
+        while flock(lock.fd, LOCK_EX | LOCK_NB) != 0 {
+            guard errno == EWOULDBLOCK || errno == EINTR else {
+                close(lock.fd)
+                return nil
+            }
+            try? await Task.sleep(for: .milliseconds(50))
         }
+        return lock
     }
 
     func release() {
