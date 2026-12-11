@@ -5,7 +5,7 @@ What changed in each version of Aki. Versions follow [semantic versioning](https
 ## [Unreleased]
 
 ### Added
-- Aki on Linux (GNOME): the sidebar at the bottom of the screen with a ring per agent session, marking with ⇧Super+A, and Aki's pin in the top bar. Marks go to the session's Orca tab, as on the Mac. Build it with `scripts/install-linux.sh`.
+- Aki on Linux (GNOME): the same sidebar as on the Mac, on any edge of the screen, with History (⇧Super+H) and Settings, marking with ⇧Super+A, and Aki's pin in the top bar. Marks go to the session's Orca tab, as on the Mac. Build it with `scripts/install-linux.sh`.
 
 ### Fixed
 - After a ⇧-click while marking, the keys go to the app below only while one of its text fields has the focus: a ⇧-click on a link no longer took E, Tab and the arrows away from marking.
