@@ -97,7 +97,13 @@ enum SettingsHost {
                 feed.yield(.server((try? await AkiClient().list()) != nil ? "127.0.0.1:\(Aki.defaultPort)" : nil))
                 // With the bar running, its ledger reads the logs and writes the file: this one
                 // only reads what it saved (two writers would lose each other's history).
-                if SendMailbox.barRunning() { ledger.reloadSaved() } else { ledger.update() }
+                // (It says it's open, so the bar saves at every pass; read a moment later.)
+                if SendMailbox.barRunning() {
+                    SendMailbox.markSettingsOpen()
+                    ledger.reloadSaved()
+                } else {
+                    ledger.update()
+                }
                 feed.yield(.spend(SidebarHost.spend(ledger, limits: limits)))
                 try? await Task.sleep(for: .seconds(60))
             }

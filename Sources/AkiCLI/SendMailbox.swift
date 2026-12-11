@@ -48,6 +48,20 @@ enum SendMailbox {
     static func outbox(_ home: AkiHome = .default) -> URL { home.url.appending(path: "outbox") }
     static func statesURL(_ home: AkiHome = .default) -> URL { home.url.appending(path: "delivery.json") }
     static func lockURL(_ home: AkiHome = .default) -> URL { home.url.appending(path: "bar.lock") }
+    /// Touched by Settings while open: the bar then saves its usage at every pass, for
+    /// Settings to read (one writer, never ten minutes behind).
+    static func settingsOpenURL(_ home: AkiHome = .default) -> URL { home.url.appending(path: "settings-open") }
+    static func settingsOpen(home: AkiHome = .default) -> Bool {
+        guard let at = (try? FileManager.default.attributesOfItem(atPath: settingsOpenURL(home).path))?[.modificationDate] as? Date
+        else { return false }
+        return Date().timeIntervalSince(at) < 150
+    }
+    static func markSettingsOpen(home: AkiHome = .default) {
+        let url = settingsOpenURL(home)
+        if !FileManager.default.createFile(atPath: url.path, contents: nil) {
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+        }
+    }
 
     // MARK: History's side
 

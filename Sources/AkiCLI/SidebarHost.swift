@@ -202,6 +202,8 @@ enum SidebarHost {
                     spendAt = Date()
                     feed.yield(.spend(Self.spend(ledger, limits: limits)))
                 }
+                // (Settings open reads what's saved: saved now, not in ten minutes.)
+                if SendMailbox.settingsOpen() { ledger.flush() }
                 if ledger.needsBackfill {
                     ledger.backfill()
                     feed.yield(.spend(Self.spend(ledger, limits: limits)))
