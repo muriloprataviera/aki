@@ -403,13 +403,15 @@ class HistoryWindow {
             wanted.push({key: 'empty', sig: MARK_KEYS, make: () => label(_('Nothing here yet. Mark with {mark}.').replace('{mark}', MARK_KEYS), ['aki-empty'],
                 {xalign: 0.5, wrap: true, vexpand: true, valign: Gtk.Align.CENTER})});
         let day = null;
+        // (A row's send-to menu lists the open sessions: made again when they change.)
+        const targets = JSON.stringify(this.feed?.targets ?? []);
         for (const m of shown) {
             if (m.day !== day) {
                 day = m.day;
                 const title = m.dayTitle.toUpperCase();
                 wanted.push({key: `day:${m.day}`, sig: title, day: title, make: () => label(title, ['aki-day'])});
             }
-            wanted.push({key: m.id, sig: JSON.stringify([m, this.ticked.has(m.id), this.ticked.size > 0]), make: () => this._row(m, shown)});
+            wanted.push({key: m.id, sig: JSON.stringify([m, this.ticked.has(m.id), this.ticked.size > 0, targets]), make: () => this._row(m, shown)});
         }
         const had = new Map((this._lines ?? []).map(l => [l.key, l]));
         const lines = wanted.map(w => {
