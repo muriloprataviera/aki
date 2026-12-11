@@ -106,7 +106,14 @@ public final class SidebarSession {
     public func update(_ change: (inout SidebarInputs) -> Void) {
         let before = rings.map(\.id)
         let pendingBefore = Dictionary(inputs.terminals.map { ($0.id, $0.pending) }, uniquingKeysWith: { a, _ in a })
+        let keptBefore = inputs.preferences.visibility == .alwaysShow
         change(&inputs)
+        // No longer always shown (from Settings), with the pointer away: it folds as when
+        // the pointer leaves.
+        if keptBefore, inputs.preferences.visibility != .alwaysShow, pointer.expanded,
+           !pointer.inside, pointer.pinned == nil, foldAt == nil {
+            foldAt = Date().addingTimeInterval(Self.foldGrace)
+        }
         // Every mark of a session resolved by its agent: a ✓ on its ring for a moment.
         // (Not when they were moved elsewhere: the target gets them.)
         if inputs.loaded {
