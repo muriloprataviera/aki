@@ -159,7 +159,8 @@ public enum MarkSave {
             // (Nor one whose typing broke off midway: it may be in the box already.)
             // (`retryFailed`: the card's send button tries again one whose typing broke off
             // before — you know whether it's in the box; nothing else ever repeats it.)
-            let candidates = pending.filter { $0["session_id"]?.string == id && (all || ($0["delivered_at"]?.string == nil
+            // (Whose it is, as the ring counts it: its session, or, with none named, its worktree.)
+            let candidates = pending.filter { ($0["session_id"]?.string ?? ($0["worktree"]?.string == terminal.worktree ? id : nil)) == id && (all || ($0["delivered_at"]?.string == nil
                 && $0["read_at"]?.string == nil && (retryFailed || ($0["delivery_failed"] != .bool(true) && $0["delivery_typing"] != .bool(true))))) }
             // (`only`: just these marks — the held ones allowed to go — read again under the lock.)
             let open = only.map { only in candidates.filter { only.contains($0.id) } } ?? candidates
@@ -174,6 +175,8 @@ public enum MarkSave {
                 // (Sent by hand: it goes once answered even with sending by itself off.)
                 var fields: [String: JSONValue] = ["delivery_held": .bool(true)]
                 if byHand { fields["delivery_by_hand"] = .bool(true) }
+                // (One known only by its worktree becomes this session's: the held ones go back by session.)
+                if mark["session_id"] == nil { fields["session_id"] = .string(id) }
                 // (Asked for again by hand, it starts over; the automatic tries keep it.)
                 if all || byHand || mark["delivery_held_at"]?.string == nil { fields["delivery_held_at"] = heldAt }
                 if all { fields.merge(["delivered_at": .null, "read_at": .null, "delivery_failed": .null, "delivery_typing": .null]) { _, new in new } }
