@@ -95,7 +95,9 @@ enum SettingsHost {
                 let pending = await store.list(.init(status: "pending")).annotations
                 feed.yield(.disk(DiskUsage.measure(pending: pending)))
                 feed.yield(.server((try? await AkiClient().list()) != nil ? "127.0.0.1:\(Aki.defaultPort)" : nil))
-                ledger.update()
+                // With the bar running, its ledger reads the logs and writes the file: this one
+                // only reads what it saved (two writers would lose each other's history).
+                if SendMailbox.barRunning() { ledger.reloadSaved() } else { ledger.update() }
                 feed.yield(.spend(SidebarHost.spend(ledger, limits: limits)))
                 try? await Task.sleep(for: .seconds(60))
             }

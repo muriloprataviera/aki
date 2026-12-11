@@ -507,8 +507,15 @@ export class Marking {
             // The ones saved go anyway (some failing doesn't hold back the rest); how the send
             // goes shows on the bar (as on the Mac).
             if (later) {
-                if (this.lastResult.sessions?.length)
-                    this.deliverLater(this.lastResult.sessions);
+                // (The bar gone meanwhile — the screen locked — the marks are saved all the
+                // same: they wait in History, never back in the queue.)
+                if (this.lastResult.sessions?.length && typeof this.deliverLater === 'function') {
+                    try {
+                        this.deliverLater(this.lastResult.sessions);
+                    } catch (e) {
+                        logError(e, 'Aki send');
+                    }
+                }
             } else if (failed.length) {
                 // (Said above.)
             } else if ((this.lastResult.sessions ?? []).some(id => !(this.lastResult.delivered ?? []).includes(id) && !(this.lastResult.held ?? []).includes(id))) {

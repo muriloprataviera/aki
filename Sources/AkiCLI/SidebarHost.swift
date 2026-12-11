@@ -545,7 +545,10 @@ actor Courier {
             deliverAt[id] = nil
         }
         publish()
-        for id in ids { await send(id) }
+        // Each session on its own (one's typing and result don't hold up the next).
+        await withTaskGroup(of: Void.self) { group in
+            for id in ids { group.addTask { await self.send(id) } }
+        }
     }
 
     /// After new marks: once the wait is over, each session gets them, right away if
