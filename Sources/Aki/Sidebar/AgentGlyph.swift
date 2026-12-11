@@ -6,17 +6,6 @@ import AkiCore
 import SwiftUI
 
 extension AgentSession.Agent {
-    var displayName: String {
-        switch self {
-        case .claude: "Claude Code"
-        case .codex: "Codex"
-        case .gemini: "Gemini CLI"
-        case .grok: "Grok CLI"
-        case .opencode: "opencode"
-        case .cursor: "Cursor Agent"
-        }
-    }
-
     var outline: [[CGPoint]] {
         switch self {
         case .claude: GlyphOutline.claude

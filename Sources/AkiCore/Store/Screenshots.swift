@@ -30,6 +30,21 @@ public struct Screenshots: Sendable, Equatable {
     /// Desktop (its default) and Downloads.
     public static var folders: [URL] {
         let home = FileManager.default.homeDirectoryForCurrentUser
+        #if !os(macOS)
+        // GNOME: Pictures/Screenshots (its default), then the Desktop and Downloads, each by
+        // the name the user's folders have in their language (~/.config/user-dirs.dirs).
+        let dirs = (try? String(contentsOf: home.appending(path: ".config/user-dirs.dirs"), encoding: .utf8)) ?? ""
+        func dir(_ key: String, _ fallback: String) -> URL {
+            for line in dirs.split(separator: "\n") where line.hasPrefix(key + "=") {
+                let value = line.dropFirst(key.count + 1).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                return URL(filePath: value.replacingOccurrences(of: "$HOME", with: home.path))
+            }
+            return home.appending(path: fallback)
+        }
+        let pictures = dir("XDG_PICTURES_DIR", "Pictures")
+        return [pictures.appending(path: "Screenshots"), pictures, dir("XDG_DESKTOP_DIR", "Desktop"), dir("XDG_DOWNLOAD_DIR", "Downloads")]
+            .reduce(into: [URL]()) { if !$0.contains($1) { $0.append($1) } }
+        #endif
         var folders = [home.appending(path: "Desktop"), home.appending(path: "Downloads")]
         if let chosen = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location"), !chosen.isEmpty {
             let url = URL(filePath: (chosen as NSString).expandingTildeInPath)
@@ -74,7 +89,8 @@ public struct Screenshots: Sendable, Equatable {
         let name = url.lastPathComponent.lowercased()
         return namePrefixes.contains { prefix in
             guard name.hasPrefix(prefix) else { return false }
-            return name.dropFirst(prefix.count).drop { $0 == " " }.prefix(10).wholeMatch(of: /\d{4}-\d{2}-\d{2}/) != nil
+            // (GNOME puts a word between them: "Screenshot From 2026-…", "Captura de tela de 2026-…".)
+            return name.dropFirst(prefix.count).prefixMatch(of: /\s*(\p{L}+\s+)?\d{4}-\d{2}-\d{2}/) != nil
         }
     }
 

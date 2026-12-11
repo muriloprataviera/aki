@@ -100,7 +100,8 @@ final class SidebarController {
 
     init(model: SidebarModel) {
         self.model = model
-        layout = SidebarLayout(count: 0, edge: model.preferences.edge, scale: model.preferences.size.scale)
+        layout = SidebarLayout(count: 0, edge: model.preferences.edge, scale: model.preferences.size.scale,
+                               card: model.preferences.barShape == .card)
         panel = SidebarPanel(contentRect: .zero)
         hosting = InteractiveHostingView(rootView: SidebarRoot(model: model, openSettings: {}))
         hosting.rootView = SidebarRoot(model: model, openSettings: { [weak self] in self?.openSettings() })
@@ -258,12 +259,12 @@ final class SidebarController {
         let visible = screen.visibleFrame
         let scale = preferences.size.scale * SidebarLayout.density(rings: model.rings.count)
         layout = SidebarLayout(count: model.rings.count, edge: preferences.edge, scale: scale,
-                               labeled: preferences.ringMode == .terminals)
+                               labeled: preferences.ringMode == .terminals, card: preferences.barShape == .card)
         // Too long for this screen (many rings, large size, down a side): shrink to fit.
         let room = (preferences.edge.isVertical ? visible.height : full.width) * 0.94
         if layout.bodyLength > room {
             layout = SidebarLayout(count: model.rings.count, edge: preferences.edge, scale: scale * room / layout.bodyLength,
-                                   labeled: preferences.ringMode == .terminals)
+                                   labeled: preferences.ringMode == .terminals, card: preferences.barShape == .card)
         }
         if model.layoutScale != layout.scale { model.layoutScale = layout.scale }
         let size = layout.panelSize
@@ -312,6 +313,7 @@ final class SidebarController {
         var size: SidebarSize
         var visibility: SidebarVisibility
         var mode: RingMode
+        var shape: BarShape
         var screen: String?
     }
 
@@ -330,7 +332,7 @@ final class SidebarController {
         let inputs = withObservationTracking {
             LayoutInputs(rings: model.rings.count, edge: preferences.edge,
                          size: preferences.size, visibility: preferences.visibility, mode: preferences.ringMode,
-                         screen: preferences.sidebarScreen)
+                         shape: preferences.barShape, screen: preferences.sidebarScreen)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeLayoutInputs() }
         }

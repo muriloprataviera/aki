@@ -11,9 +11,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TABLES = sorted(glob.glob(str(ROOT / "Sources/Aki/Localization/L10n+*.swift")))
+TABLES = sorted(glob.glob(str(ROOT / "Sources/AkiText/L10n+*.swift")))
 PAIR = re.compile(r'"((?:[^"\\]|\\.)*)"\s*:\s*"(?:[^"\\]|\\.)*"')
 USED = re.compile(r'L10n\.t\("((?:[^"\\]|\\.)*)"\)')
+USED_JS = re.compile(r"\b_\('((?:[^'\\]|\\.)*)'\)")
 # Names and marks that stay the same in every language.
 UNTRANSLATED = {"Codex", "Claude Code", "Liquid Glass", "Solid black", "…"}
 
@@ -36,9 +37,13 @@ for name, found in tables.items():
         print(f"✓ {name}: {len(found)} texts")
 
 used = set()
-for swift in (ROOT / "Sources/Aki").rglob("*.swift"):
-    if "Codenotch" not in swift.parts:
-        used |= set(USED.findall(swift.read_text()))
+for folder in ("Sources/Aki", "Sources/AkiText", "Sources/AkiSidebar", "Sources/AkiCore", "Sources/AkiCLI"):
+    for swift in (ROOT / folder).rglob("*.swift"):
+        if "Codenotch" not in swift.parts:
+            used |= set(USED.findall(swift.read_text()))
+# Linux's GNOME extension asks the same tables (`aki strings`): its texts are _("…").
+for js in (ROOT / "linux").rglob("*.js"):
+    used |= set(USED_JS.findall(js.read_text()))
 untranslated = sorted(used - reference - UNTRANSLATED)
 if untranslated:
     failed = True

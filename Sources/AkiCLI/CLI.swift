@@ -1,4 +1,6 @@
 import AkiCore
+import AkiSidebar
+import AkiText
 import Foundation
 
 /// The `aki` command, the same on every system: each system's binary hands it its
@@ -77,6 +79,11 @@ public enum CLI {
 
     private static func run(_ invocation: Invocation) async throws {
         let arguments = invocation.arguments
+        // The language chosen in Settings (else the system's), for every text it prints.
+        let domain = ProcessInfo.processInfo.environment["AKI_PREFS_DOMAIN"] ?? "ai.useaki.Aki"
+        if let chosen = UserDefaults(suiteName: domain)?.string(forKey: "appLanguage"), let language = AppLanguage(rawValue: chosen) {
+            L10n.language = language
+        }
         switch arguments.first {
         case "list":
             let client = makeClient()
@@ -172,6 +179,34 @@ public enum CLI {
                 for s in live { _ = Worktree.root(of: s.cwd) }
                 print("roots", clock.now - t0); t0 = clock.now
             }
+            // For a shell that isn't Swift (Linux's GNOME extension): the sessions a mark can go to.
+            // --watch: one line of JSON each time they change (looked at every 3 s, as the Mac's
+            // sidebar does), until the shell that started it goes.
+            if arguments.contains("--json") || arguments.contains("--watch") {
+                let store = AnnotationStore(directory: AkiHome.default.url)
+                let parent = getppid()
+                var last = ""
+                repeat {
+                    let pending = await store.list(.init(status: "pending")).annotations
+                    // (A test's own sessions under AKI_SIDEBAR_FIXTURE: none of this computer's.)
+                    let terminals = HistoryHost.terminals(pending: pending)
+                    // Marks held while their agent asked you something: they go once it stops.
+                    if arguments.contains("--watch"), !HistoryHost.fixture, pending.contains(where: { $0["delivery_held"] == .bool(true) }) {
+                        let auto = SidebarPreferences.load(from: UserDefaults(suiteName: ProcessInfo.processInfo.environment["AKI_PREFS_DOMAIN"]
+                            ?? SidebarPreferences.domain)).autoDeliver
+                        _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: selfCommand, auto: auto)
+                    }
+                    let line = json(.array(terminals.map(terminalJSON)))
+                    if line != last {
+                        print(line)
+                        fflush(stdout)
+                        last = line
+                    }
+                    guard arguments.contains("--watch") else { return }
+                    try? await Task.sleep(for: .seconds(3))
+                } while getppid() == parent
+                return
+            }
             for t in AgentSessions.terminals() {
                 let message = (t.lastMessage ?? "").prefix(70)
                 print("\(t.agent.rawValue.padding(toLength: 6, withPad: " ", startingAt: 0)) \(t.state.rawValue.padding(toLength: 9, withPad: " ", startingAt: 0)) \(t.name.prefix(30).padding(toLength: 30, withPad: " ", startingAt: 0)) \(URL(filePath: t.worktree).lastPathComponent)  — \(message)")
@@ -192,6 +227,52 @@ public enum CLI {
                 print("\(entry.agent.rawValue.padding(toLength: 7, withPad: " ", startingAt: 0)) \(when)  \(entry.title ?? "—")  ·  \(URL(filePath: entry.cwd).lastPathComponent)")
             }
             print("\(entries.count) conversations in 7 days (\(String(format: "%.2f", Date().timeIntervalSince(started))) s)")
+
+        case "settings":
+            await SettingsHost.run(Array(arguments.dropFirst()))
+
+        case "history":
+            await HistoryHost.run(Array(arguments.dropFirst()))
+
+        case "sidebar":
+            // The bar for a shell that isn't Swift: pointer in, what to draw out (SidebarHost).
+            await SidebarHost.run()
+
+        case "limits":
+            // For a shell that isn't Swift (Linux's GNOME extension): one ring per AI account, as
+            // the Mac's sidebar shows it by default (the week in big, today's pace under it).
+            // --watch: a line each time they change, looked at each minute, until the shell goes.
+            let parent = getppid()
+            var last = ""
+            repeat {
+                let claude = (UsageLimits.claude(from: ClaudeStatus.all()) ?? ClaudeAppUsage.read())?.current()
+                let codex = UsageLimits.codex()?.current()
+                var rings: [JSONValue] = []
+                for limits in [claude, codex].compactMap({ $0 }) {
+                    // The week, or the first share this AI reports (some plans have only a month).
+                    guard let (main, share) = [("week", limits.week), ("month", limits.month), ("5h", limits.fiveHour)]
+                        .first(where: { $0.1 != nil }).map({ ($0.0, $0.1!) }) else { continue }
+                    var ring: [String: JSONValue] = [
+                        "agent": .string(limits.agent.rawValue),
+                        "metric": .string(main),
+                        "percent": .number(Double(share.percent)),
+                        "band": .string(UsageLimits.band(share.percent)),
+                    ]
+                    if let week = limits.week, let pace = UsageLimits.pace(of: week) {
+                        ring["pace"] = .number(Double(pace))
+                        ring["pace_band"] = .string(UsageLimits.band(pace, pace: true))
+                    }
+                    rings.append(.object(ring))
+                }
+                let line = json(.array(rings))
+                if line != last {
+                    print(line)
+                    fflush(stdout)
+                    last = line
+                }
+                guard arguments.contains("--watch") else { return }
+                try? await Task.sleep(for: .seconds(60))
+            } while getppid() == parent
 
         case "usage":
             let ledger = TokenLedger()
@@ -217,6 +298,34 @@ public enum CLI {
                 }
             }
 
+        case "strings":
+            // Aki's texts in the language in use (or --lang xx), for a shell that isn't Swift.
+            let code = invocation.option("--lang") ?? L10n.code
+            let table = L10n.table(code: code).mapValues { JSONValue.string($0) }
+            print(json(.object(["lang": code.map { .string($0) } ?? "en", "table": .object(table)])))
+
+        case "mark-save":
+            // Marks from a shell that isn't Swift, as JSON on stdin (see MarkSave.Request);
+            // --deliver types them into their sessions' Orca tabs right away.
+            let input = FileHandle.standardInput.readDataToEndOfFile()
+            let requests: [MarkSave.Request]
+            do { requests = try JSONDecoder().decode([MarkSave.Request].self, from: input) } catch { fail("bad marks: \(error)") }
+            let store = AnnotationStore(directory: AkiHome.default.url)
+            var result = MarkSave.Result()
+            if !requests.isEmpty {
+                result = await MarkSave.save(requests, terminals: HistoryHost.terminals(), store: store)
+            }
+            var delivery = MarkSave.Delivery()
+            // (A test types into no terminal.)
+            if arguments.contains("--deliver"), !HistoryHost.fixture, !result.sessions.isEmpty {
+                delivery = await MarkSave.deliver(to: result.sessions, store: store, aki: selfCommand)
+            }
+            print(json(.object([
+                "saved": .array(result.saved.map { .string($0) }), "failed": .array(result.failed.map { .number(Double($0)) }),
+                "sessions": .array(result.sessions.map { .string($0) }), "delivered": .array(delivery.reached.map { .string($0) }),
+                "held": .array(delivery.held.map { .string($0) }),
+            ])))
+
         case "mcp":
             await MCPServer(client: makeClient(), worktree: currentWorktree, sessionId: currentSessionID).run()
 
@@ -237,7 +346,12 @@ public enum CLI {
             } catch {
                 fail("can't listen on port \(port): \(error)")
             }
-            while true { try await Task.sleep(for: .seconds(3600)) }
+            // Started by a shell (Linux's GNOME extension): gone with it, never left behind.
+            let parent = getppid()
+            while true {
+                try await Task.sleep(for: .seconds(arguments.contains("--with-parent") ? 2 : 3600))
+                if arguments.contains("--with-parent"), getppid() != parent { exit(0) }
+            }
 
         case "--version", "version":
             print(Aki.version)
@@ -250,4 +364,46 @@ public enum CLI {
 
 extension String {
     func ifEmpty(_ fallback: String) -> String { isEmpty ? fallback : self }
+}
+
+/// How an agent's terminal calls this very command: `aki` when that's what its PATH
+/// finds, else this binary's own path (quoted), as the Mac app does.
+var selfCommand: String {
+    #if os(Linux)
+    let me = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe")) ?? CommandLine.arguments[0]
+    #else
+    let me = URL(filePath: CommandLine.arguments[0]).resolvingSymlinksInPath().path
+    #endif
+    // Only the PATH: a bare `aki` that the terminal wouldn't find is no use.
+    for folder in (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":") {
+        let candidate = URL(filePath: "\(folder)/aki")
+        guard FileManager.default.isExecutableFile(atPath: candidate.path) else { continue }
+        return candidate.resolvingSymlinksInPath().path == URL(filePath: me).resolvingSymlinksInPath().path ? "aki" : quoted(me)
+    }
+    return quoted(me)
+}
+
+private func quoted(_ path: String) -> String {
+    "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+}
+
+/// A session as a shell draws it: its ring, its label and its card.
+private func terminalJSON(_ t: AgentTerminal) -> JSONValue {
+    .object([
+        "id": .string(t.id), "name": .string(t.name), "agent": .string(t.agent.rawValue),
+        "agent_name": .string(t.agent.displayName), "state": .string(t.state.rawValue),
+        "worktree": .string(t.worktree), "project": .string(URL(filePath: t.worktree).lastPathComponent),
+        "branch": t.branch.map { .string($0) } ?? .null,
+        "last_message": t.lastMessage.map { .string(String($0.prefix(400))) } ?? .null,
+        "pending": .number(Double(t.pending)), "pending_comments": .array(t.pendingComments.map { .string($0) }),
+        "in_orca": .bool(t.orcaHandle != nil),
+        "updated_at": t.updatedAt.map { .number($0.timeIntervalSince1970) } ?? .null,
+        "last_used": t.lastUsed == .distantPast ? .null : .number(t.lastUsed.timeIntervalSince1970),
+    ])
+}
+
+private func json(_ value: JSONValue) -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? "null"
 }

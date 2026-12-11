@@ -1,0 +1,20 @@
+Aki for GNOME Shell (this folder only)
+Copyright (c) 2026 Murilo Prataviera
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 2 of the License, or (at your option) any later
+version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details:
+https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+
+GNOME Shell extensions run inside GNOME Shell (GPL-2.0-or-later), so this shell
+is under the same terms. It only draws and gathers: everything else is the aki
+command (Aki's core), under Aki's own license (see LICENSE at the repository's
+root), which this extension runs as a separate program.
+
+Aki's name and its pin (icons/) are Aki's marks: they are not licensed under the GPL.
+The agents' marks in glyphs.js (Claude, OpenAI, Gemini, Grok, Cursor, opencode) belong to their makers: not licensed under the GPL either.

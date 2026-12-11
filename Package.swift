@@ -3,6 +3,9 @@ import PackageDescription
 
 // Aki is a shared core plus one shell per system (see docs/ARCHITECTURE.md):
 //   AkiCore    marks, the local server, sessions: no UI, builds everywhere
+//   AkiText    the texts in every language: builds everywhere
+//   AkiSidebar the sidebar itself (layout, rings, buttons, cards, menus, its look): what every
+//              system shows, worked out once; each shell only draws it: builds everywhere
 //   AkiCLI     the `aki` command and the MCP server, on top of the core: builds everywhere
 //   Aki        the Mac app (menu bar, sidebar, marking), also the `aki` command on the Mac
 //   AkiLinux   the `aki` command on Linux (the desktop shell comes later)
@@ -25,9 +28,12 @@ var targets: [Target] = [
             .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
         ]),
     // Swift 5 mode, like the Mac app it came from (it touches C's `stdout`).
-    .target(name: "AkiCLI", dependencies: ["AkiCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
+    // Aki's texts and their translations, the same on every system.
+    .target(name: "AkiText"),
+    .target(name: "AkiSidebar", dependencies: ["AkiCore", "AkiText"]),
+    .target(name: "AkiCLI", dependencies: ["AkiCore", "AkiText", "AkiSidebar"], swiftSettings: [.swiftLanguageMode(.v5)]),
     // No XCTest/Testing without full Xcode, so checks run as an executable: `swift run AkiChecks`.
-    .executableTarget(name: "AkiChecks", dependencies: ["AkiCore", "AkiCLI"], path: "Tests/AkiChecks"),
+    .executableTarget(name: "AkiChecks", dependencies: ["AkiCore", "AkiCLI", "AkiSidebar"], path: "Tests/AkiChecks"),
 ]
 
 #if os(macOS)
@@ -36,7 +42,7 @@ dependencies.append(.package(url: "https://github.com/sparkle-project/Sparkle", 
 products.append(.executable(name: "aki", targets: ["Aki"]))
 targets.append(
     .executableTarget(
-        name: "Aki", dependencies: ["AkiCore", "AkiCLI", .product(name: "Sparkle", package: "Sparkle")],
+        name: "Aki", dependencies: ["AkiCore", "AkiCLI", "AkiText", "AkiSidebar", .product(name: "Sparkle", package: "Sparkle")],
         // Swift 5 mode: the views adapted from Codenotch were written for it.
         swiftSettings: [.swiftLanguageMode(.v5)]))
 #else
