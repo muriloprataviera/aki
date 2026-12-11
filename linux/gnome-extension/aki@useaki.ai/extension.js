@@ -10,7 +10,7 @@ import Shell from 'gi://Shell';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {Aki} from './aki.js';
+import {Aki, _, shortcutText} from './aki.js';
 import {Indicator} from './indicator.js';
 import {Marking} from './marking.js';
 import {Sidebar} from './sidebar.js';
@@ -30,18 +30,125 @@ const TEST_IFACE = `<node><interface name="ai.useaki.Aki.Test">
   <method name="Pointer"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
   <method name="Leave"/>
   <method name="PointerClick"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
-  <method name="Terminals"><arg type="s" direction="in"/></method>
+  <method name="Perform"><arg type="s" direction="in"/></method>
+  <method name="Core"><arg type="s" direction="in"/></method>
+  <method name="RightClick"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
   <method name="OpenMenu"/>
   <method name="PickAt"><arg type="d" direction="in"/><arg type="d" direction="in"/><arg type="s" direction="out"/></method>
   <method name="RealMove"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
   <method name="RealClick"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
+  <method name="RealButton"><arg type="b" direction="in"/></method>
   <method name="RealType"><arg type="s" direction="in"/></method>
   <method name="RealKey"><arg type="s" direction="in"/></method>
 </interface></node>`;
 
+// "Quit Aki": off until the next login. GNOME turns extensions off and on again around the
+// lock screen; this stays as long as GNOME runs (a login starts it anew).
+let quitUntilLogin = false;
+
 export default class AkiExtension extends Extension {
+    _placeWindow(win) {
+        const id = win.get_gtk_application_id?.();
+        if (id !== 'ai.useaki.Aki.History' && id !== 'ai.useaki.Aki.Settings')
+            return;
+        if (id === 'ai.useaki.Aki.History')
+            win.make_above();
+        const area = win.get_work_area_for_monitor(Main.layoutManager.primaryIndex);
+        const frame = win.get_frame_rect();
+        win.move_frame(true, area.x + Math.round((area.width - frame.width) / 2),
+            area.y + Math.round((area.height - frame.height) / 2));
+    }
+
+    /** Settings, its own window (settings.js), on one page when asked. A second call goes
+     * to the window already open. */
+    _openSettings(page) {
+        const aki = this._aki.path;
+        if (!aki)
+            return;
+        const args = ['gjs', '-m', GLib.build_filenamev([this.path, 'settings.js']), '--aki', aki];
+        if (page)
+            args.push('--page', page);
+        try {
+            Gio.Subprocess.new(args, Gio.SubprocessFlags.NONE);
+        } catch (e) {
+            logError(e, 'Aki settings');
+        }
+        this._raiseLater('ai.useaki.Aki.Settings');
+    }
+
+    /** A window of Aki's already open, behind others: the shell brings it up (GTK can't on
+     * Wayland without the shell's say-so). */
+    _raiseLater(appId) {
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
+            const win = global.get_window_actors().map(w => w.meta_window)
+                .find(w => w.get_gtk_application_id?.() === appId);
+            if (win)
+                Main.activateWindow(win);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    /** History, its own window (history.js): one session's marks, the sessions tab, or all.
+     * A second call goes to the window already open. */
+    /** History, if it's running (it only hides when closed), quits too. */
+    _quitHistory() {
+        let running = false;
+        try {
+            [running] = Gio.DBus.session.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+                'NameHasOwner', new GLib.Variant('(s)', ['ai.useaki.Aki.History']), null, Gio.DBusCallFlags.NONE, 500, null).deepUnpack();
+        } catch (e) {}
+        if (!running)
+            return;
+        try {
+            Gio.Subprocess.new(['gjs', '-m', GLib.build_filenamev([this.path, 'history.js']), '--quit'], Gio.SubprocessFlags.NONE);
+        } catch (e) {
+            logError(e, 'Aki history');
+        }
+    }
+
+    /** Settings, if open, closes too (and with it its `aki settings`). */
+    _quitSettings() {
+        for (const w of global.get_window_actors().map(a => a.meta_window)) {
+            if (w.get_gtk_application_id?.() === 'ai.useaki.Aki.Settings')
+                w.delete(global.get_current_time());
+        }
+    }
+
+    _openHistory(id, toggle = false) {
+        const aki = this._aki.path;
+        if (!aki) {
+            Main.notify('Aki', _('History'));
+            return;
+        }
+        const args = ['gjs', '-m', GLib.build_filenamev([this.path, 'history.js']), '--aki', aki,
+            '--mark-keys', shortcutText(this._settings), '--history-keys', shortcutText(this._settings, 'history')];
+        if (toggle)
+            args.push('--toggle');
+        if (id === '@sessions')
+            args.push('--sessions');
+        else if (id)
+            args.push('--session', id);
+        try {
+            Gio.Subprocess.new(args, Gio.SubprocessFlags.NONE);
+        } catch (e) {
+            logError(e, 'Aki history');
+        }
+        // Already open (it only hides when closed): the shell brings it up.
+        this._raiseLater('ai.useaki.Aki.History');
+    }
+
     enable() {
+        if (quitUntilLogin)
+            return;
         this._settings = this.getSettings();
+        // Aki's windows open centred, and History floats over the others (as on the Mac):
+        // GTK can't place its own windows on Wayland, the shell can.
+        this._windowCreated = global.display.connect('window-created', (d, win) => {
+            const shown = win.connect('shown', () => {
+                win.disconnect(shown);
+                this._placeWindow(win);
+            });
+        });
         this._aki = new Aki(this._settings);
         this._marking = new Marking(this._aki, this._settings);
         const marking = this._marking;
@@ -52,7 +159,13 @@ export default class AkiExtension extends Extension {
                 return;
             this._indicator = new Indicator(this, this._marking);
             Main.panel.addToStatusArea(this.uuid, this._indicator);
-            this._sidebar = new Sidebar(this._aki, this._marking);
+            this._sidebar = new Sidebar(this._aki, this._marking, this._settings);
+            this._sidebar.onHistory = id => this._openHistory(id);
+            this._sidebar.onPinMenu = () => this._indicator?.rebuild();
+            this._sidebar.onSettings = page => this._openSettings(page);
+            // "Quit Aki": the extension turns itself off (Extensions brings it back).
+            // "Quit Aki": gone until the next login, as on the Mac (it stays on in Extensions).
+            this._sidebar.onQuit = () => this._quitForNow();
             if (this._testHooks) {
                 this._testHooks.sidebar = this._sidebar;
                 this._testHooks.indicator = this._indicator;
@@ -61,6 +174,8 @@ export default class AkiExtension extends Extension {
         this._aki.ensureServer();
         Main.wm.addKeybinding('mark', this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this._open());
+        Main.wm.addKeybinding('history', this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this._openHistory(null, true));
         if (GLib.getenv('AKI_SHELL_TEST') === '1') {
             this._testHooks = new TestHooks(this._marking);
             this._test = Gio.DBusExportedObject.wrapJSObject(TEST_IFACE, this._testHooks);
@@ -70,7 +185,13 @@ export default class AkiExtension extends Extension {
     }
 
     disable() {
+        if (!this._settings)
+            return;  // (quit before: nothing was started)
+        this._quitHistory();
+        this._quitSettings();
+        global.display.disconnect(this._windowCreated);
         Main.wm.removeKeybinding('mark');
+        Main.wm.removeKeybinding('history');
         this._indicator?.destroy();
         this._indicator = null;
         this._sidebar?.destroy();
@@ -91,7 +212,25 @@ export default class AkiExtension extends Extension {
         this._settings = null;
     }
 
+    /** Everything off for this session; the extension stays on, so Aki is back at login. */
+    _quitForNow() {
+        quitUntilLogin = true;
+        this._quitHistory();
+        this._quitSettings();
+        Main.wm.removeKeybinding('mark');
+        Main.wm.removeKeybinding('history');
+        this._indicator?.destroy();
+        this._indicator = null;
+        this._sidebar?.destroy();
+        this._sidebar = null;
+        this._marking?.close();
+        this._aki?.stopServer();
+    }
+
     _open() {
+        // "Only my week": no marking, its shortcut included (as on the Mac).
+        if (this._sidebar?.markingOff)
+            return;
         const open = () => this._marking?.open().catch(e => Main.notify('Aki', String(e.message ?? e)));
         // The overview goes first, all the way: its picture isn't what you mean to mark.
         if (Main.overview.visible) {
@@ -182,6 +321,12 @@ class TestHooks {
         pointer.notify_button(GLib.get_monotonic_time() + 1, Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
     }
 
+    RealButton(down) {
+        const [pointer] = this._devices();
+        pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY,
+            down ? Clutter.ButtonState.PRESSED : Clutter.ButtonState.RELEASED);
+    }
+
     _keyval(keyval, ctrl = false) {
         const [, keyboard] = this._devices();
         const t = GLib.get_monotonic_time();
@@ -209,23 +354,29 @@ class TestHooks {
 
     /** The pointer at (x, y) on the sidebar, as if it moved there. */
     Pointer(x, y) {
-        this.sidebar?._pointer(x, y);
+        this.sidebar?.move(x, y);
     }
 
     Leave() {
-        this.sidebar?._expand(false);
+        this.sidebar?.leave();
     }
 
     PointerClick(x, y) {
-        this.sidebar?._pointer(x, y);
-        this.sidebar?._click(x, y);
+        this.sidebar?.click(x, y);
     }
 
-    /** Sessions given by the test (a JSON array, as `aki terminals --watch` prints them). */
-    Terminals(json) {
-        this.sidebar?._watcher?.force_exit();
-        this.sidebar._stopped = true;
-        this.sidebar?.setTerminals(JSON.parse(json));
+    RightClick(x, y) {
+        this.sidebar?.click(x, y, 3);
+    }
+
+    /** A card's or the menu's action, by its key. */
+    Perform(key) {
+        this.sidebar?.perform(key);
+    }
+
+    /** A line straight to the core (as the shell sends them). */
+    Core(json) {
+        this.sidebar?._send(JSON.parse(json));
     }
 
     ShotAsync([path], invocation) {

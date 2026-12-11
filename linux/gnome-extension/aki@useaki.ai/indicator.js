@@ -9,6 +9,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {_} from './aki.js';
+import {fillMenu} from './sidebar.js';
 
 export const Indicator = GObject.registerClass(
 class AkiIndicator extends PanelMenu.Button {
@@ -28,18 +29,24 @@ class AkiIndicator extends PanelMenu.Button {
         this._build();
     }
 
+    /** The core's menu changed: built again unless it's open now (then when it opens). */
+    rebuild() {
+        if (!this.menu.isOpen)
+            this._build();
+    }
+
     _build() {
         this.menu.removeAll();
-        const mark = new PopupMenu.PopupMenuItem(_('Mark the screen'));
-        mark.add_child(new St.Label({text: '⇧ Super A', style_class: 'aki-menu-keys', x_expand: true, x_align: Clutter.ActorAlign.END}));
-        // The same way as the shortcut (the overview goes first).
-        mark.connect('activate', () => this._extension._open());
-        this.menu.addMenuItem(mark);
+        const sidebar = this._extension._sidebar;
+        // The core's menu (the Mac's menu bar menu); marking goes the shortcut's way.
+        const items = sidebar?.pinMenu() ?? [];
+        fillMenu(this.menu, items, key => (key === 'mark' ? this._extension._open() : sidebar.perform(key)));
+        // Marks still in the marking's queue (it lives here, in the shell): send them.
         const queued = this._marking.queue.length;
         if (queued) {
             const send = new PopupMenu.PopupMenuItem(`${_('Send all')} (${queued})`);
             send.connect('activate', () => this._marking.sendAll());
-            this.menu.addMenuItem(send);
+            this.menu.addMenuItem(send, 2);
         }
     }
 });

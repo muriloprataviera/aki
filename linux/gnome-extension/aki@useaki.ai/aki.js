@@ -17,6 +17,22 @@ export function _(english) {
     return table[english] ?? english;
 }
 
+/** The marking shortcut as Aki writes it ("⇧ Super A"). */
+export function shortcutText(settings, key = 'mark') {
+    const accel = settings.get_strv(key)[0] ?? '';
+    const parts = [];
+    if (/<Shift>/.test(accel))
+        parts.push('⇧');
+    if (/<Control>|<Primary>/.test(accel))
+        parts.push('Ctrl');
+    if (/<Alt>/.test(accel))
+        parts.push('Alt');
+    if (/<Super>/.test(accel))
+        parts.push('Super');
+    parts.push(accel.replace(/<[^>]+>/g, '').toUpperCase());
+    return parts.join(' ');
+}
+
 export class Aki {
     constructor(settings) {
         this._settings = settings;
@@ -75,8 +91,8 @@ export class Aki {
     }
 
     /** Saves marks (and types them into their sessions' Orca tabs). */
-    saveMarks(marks) {
-        return this.json(['mark-save', '--deliver'], JSON.stringify(marks));
+    saveMarks(marks, {deliver = true} = {}) {
+        return this.json(['mark-save', ...(deliver ? ['--deliver'] : [])], JSON.stringify(marks));
     }
 
     /** Starts Aki's local server (agents read marks through it) unless one already answers. */

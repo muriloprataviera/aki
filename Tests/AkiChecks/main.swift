@@ -1,4 +1,6 @@
 import AkiCore
+import AkiSidebar
+import AkiText
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -707,6 +709,100 @@ check(OrcaDelivery.draft(in: ["────", "❯ fix the header", "───�
         && OrcaDelivery.draft(in: ["────", "❯ ", "────"]) == nil
         && OrcaDelivery.draft(in: ["────", "❯ Try \"refactor\"", "────"]) == nil,
       "a draft in the agent's box is seen; an empty box or its suggestion isn't")
+
+// History: the window's model, the same for every system.
+// (Midday, so 26 hours back is always yesterday, whatever the time the checks run.)
+let historyNow = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
+let historyISO = ISO8601DateFormatter()
+let historyMarks: [Annotation] = [
+    Annotation(["id": .string("h1"), "comment": .string("fix the title"), "status": .string("pending"),
+                "created_at": .string(historyISO.string(from: historyNow)), "session_id": .string("live"),
+                "agent": .string("claude"), "worktree": .string("/w/shop"), "selector": .string("h1")]),
+    Annotation(["id": .string("h2"), "comment": .string(""), "status": .string("completed"),
+                "created_at": .string(historyISO.string(from: historyNow.addingTimeInterval(-26 * 3600))),
+                "session_id": .string("gone"), "session_name": .string("Old one"), "agent": .string("codex"),
+                "worktree": .string("/w/site"), "delivered_at": .string(historyISO.string(from: historyNow))]),
+]
+let historyLive = AgentTerminal(id: "live", agent: .claude, name: "Shop", worktree: "/w/shop", orcaHandle: "t1")
+let historySelection = RingSelection(terminals: [historyLive], settings: .init(), selected: nil, now: historyNow)
+let historyFeed = HistoryFeed.build(annotations: historyMarks, terminals: [historyLive], selection: historySelection, now: historyNow)
+check(historyFeed.marks.map(\.id) == ["h1", "h2"] && historyFeed.marks[0].number == 1 && historyFeed.marks[0].canSend
+        && historyFeed.marks[0].terminal == "live" && historyFeed.marks[1].number == nil && historyFeed.marks[1].done
+        && historyFeed.marks[1].sessionName == "Old one" && historyFeed.marks[1].comment == L10n.t("(no comment)")
+        && historyFeed.marks[0].dayTitle == L10n.t("Today") && historyFeed.marks[1].dayTitle == L10n.t("Yesterday"),
+      "History: newest first, numbered as on the bar, done and closed sessions told apart")
+check(historyFeed.counts == ["pending": 1, "resolved": 1, "all": 2] && historyFeed.agents.map(\.key) == ["claude", "codex"]
+        && Set(historyFeed.projects.map(\.key)) == ["/w/shop", "/w/site"] && historyFeed.sessions.first?.key == "live"
+        && historyFeed.sessions.first?.short == "Shop" && historyFeed.targets.map(\.id) == ["live"],
+      "History: the filters' choices and where marks can go")
+let moveStore = AnnotationStore(directory: temp.appending(path: "history-moves"))
+_ = try? await moveStore.replaceAll(historyMarks)
+await MarkMoves.moveOrCopy(["h1", "h2"], to: historyLive, store: moveStore)
+let historyMoved = await moveStore.list(.init()).annotations
+let historyH1 = historyMoved.first { $0.id == "h1" }?["session_id"]?.string
+let historyH2 = historyMoved.first { $0.id == "h2" }?["session_id"]?.string
+let historyCopies = historyMoved.filter { $0.id != "h1" && $0.id != "h2" }
+let historyCopyOK = historyCopies.count == 1 && historyCopies[0]["session_id"]?.string == "live" && historyCopies[0].status == "pending"
+check(historyMoved.count == 3 && historyH1 == "live" && historyH2 == "gone" && historyCopyOK,
+      "History's send to: a mark not sent moves; one already sent goes again as a copy")
+check(SessionResume.command(.init(id: "abc", agent: .codex, title: nil, cwd: "/w/it's", updated: historyNow))
+        == "cd '/w/it'\\''s' && codex resume abc",
+      "History's resume: the agent's own command, from its folder")
+
+// Settings: every control a window draws is one the core can change, and every button one it knows.
+do {
+    let model = SettingsModel.build(SettingsModel.Inputs())
+    var unknown: [String] = []
+    func walk(_ items: [SettingsModel.Item]) {
+        for item in items {
+            if let key = item.key, item.disabled != true, item.kind != .shortcut, SettingsModel.writable[key] == nil {
+                unknown.append("key \(key)")
+            }
+            if let action = item.action, !SettingsModel.coreActions.contains(action), !SettingsModel.windowActions.contains(action),
+               !SettingsModel.actionPrefixes.contains(where: { action.hasPrefix($0) }) {
+                unknown.append("action \(action)")
+            }
+            if let action = item.action, action.hasPrefix("page:"), !model.pages.contains(where: { "page:" + $0.id == action }) {
+                unknown.append(action)
+            }
+        }
+    }
+    for page in model.pages { for section in page.sections { walk(section.items) } }
+    walk(model.footer)
+    check(unknown.isEmpty, "Settings: every key and action a window can use is the core's \(unknown)")
+    check(model.pages.map(\.id) == ["setup", "general", "appearance", "annotations", "keyboard", "agents", "claude", "codex", "usage", "terminals", "storage"],
+          "Settings: the Mac's pages, in its order")
+}
+
+// Dragging rings (the bar's core, every system's): a ring dragged two steps lands two
+// places on, the others make room; a project's name carries all its sessions.
+do {
+    func ring(_ id: String, _ worktree: String) -> Ring {
+        .terminal(AgentTerminal(id: id, agent: .claude, name: id, worktree: worktree))
+    }
+    let rings = [ring("a", "/w/one"), ring("b", "/w/two"), ring("c", "/w/two"), ring("d", "/w/three")]
+    let one = SidebarComposer.reorderSlots(rings, .init(id: rings[0].id, offset: 2 * 50), step: 50)
+    check(one.order == ["b", "c", "a", "d"] && one.display == [0, 0, 1, 3] && one.carried == [0],
+          "a dragged ring lands where it's let go and the others make room")
+    let project = SidebarComposer.reorderSlots(rings, .init(id: "project:" + SidebarProjects.key(of: AgentTerminal(id: "b", agent: .claude, name: "b", worktree: "/w/two")), offset: 2 * 50), step: 50)
+    check(project.order == ["a", "d", "b", "c"] && project.carried == [1, 2], "a project dragged by its name carries its sessions")
+}
+
+// GNOME's screenshot names count too, the Mac's still do, and a picture merely named so doesn't.
+check(Screenshots.isScreenshot(URL(filePath: "/p/Screenshot From 2026-12-10 10-04-23.png"))
+      && Screenshots.isScreenshot(URL(filePath: "/p/Captura de tela de 2026-12-10 10-04-23.png"))
+      && Screenshots.isScreenshot(URL(filePath: "/p/Screenshot 2026-10-10 at 15.30.00.png"))
+      && !Screenshots.isScreenshot(URL(filePath: "/p/screenshot of the logo.png")), "screenshots named by GNOME or macOS are found")
+
+// A card by a ring near the screen's corner slides back onto it (its tail stays at the ring).
+do {
+    let screen = SceneRect(x: 0, y: 0, w: 1920, h: 1080)
+    let frame = SceneRect(x: 0, y: 980, w: 300, h: 100)
+    let shift = SidebarComposer.cardShift(.up, anchor: CGPoint(x: 40, y: 0), width: 226, height: nil, frame: frame, screen: screen)
+    check(shift > 0 && 40 - 113 + shift >= 0, "a card near the corner stays on the screen")
+    check(SidebarComposer.cardShift(.up, anchor: CGPoint(x: 900, y: 0), width: 226, height: nil, frame: SceneRect(x: 0, y: 980, w: 1920, h: 100), screen: screen) == 0,
+          "a card with room isn't moved")
+}
 
 print(failures == 0 ? "\nall checks passed" : "\n\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)

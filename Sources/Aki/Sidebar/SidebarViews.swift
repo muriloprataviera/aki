@@ -215,7 +215,7 @@ struct SidebarRoot: View {
         // The controller's scale (shrunk to fit the screen), so what's drawn is what's clicked.
         let layout = SidebarLayout(count: rings.count, edge: preferences.edge,
                                    scale: model.layoutScale ?? preferences.size.scale * SidebarLayout.density(rings: rings.count),
-                                   labeled: preferences.ringMode == .terminals)
+                                   labeled: preferences.ringMode == .terminals, card: preferences.barShape == .card)
         let size = layout.panelSize
         let shapeRect = layout.bodyRect(expanded: model.expanded)
         let surface = preferences.surface.effective

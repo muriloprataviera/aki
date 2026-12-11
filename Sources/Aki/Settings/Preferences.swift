@@ -7,129 +7,12 @@ import Observation
 import ServiceManagement
 import SwiftUI
 
-enum SidebarEdge: String, CaseIterable, Identifiable {
-    case left, right, top, bottom
-    var id: String { rawValue }
-    var isVertical: Bool { self == .left || self == .right }
-    var title: String {
-        switch self {
-        case .left: L10n.t("Left")
-        case .right: L10n.t("Right")
-        case .top: L10n.t("Top")
-        case .bottom: L10n.t("Bottom")
-        }
-    }
-}
 
-enum SidebarSize: String, CaseIterable, Identifiable {
-    // Two sizes past Large for big monitors (Murilo, 06/10/2026); the bar still shrinks
-    // by itself when it wouldn't fit the screen.
-    case tiny, small, medium, large, extraLarge, huge
-    var id: String { rawValue }
-    var scale: CGFloat {
-        switch self {
-        case .tiny: 0.65
-        case .small: 0.8
-        case .medium: 1
-        case .large: 1.25
-        case .extraLarge: 1.5
-        case .huge: 1.8
-        }
-    }
-    var title: String {
-        switch self {
-        case .tiny: L10n.t("Extra small")
-        case .small: L10n.t("Small")
-        case .medium: L10n.t("Medium")
-        case .large: L10n.t("Large")
-        case .extraLarge: L10n.t("Extra large")
-        case .huge: L10n.t("Huge")
-        }
-    }
-}
 
-/// What a new mark comes with ticked: the text it covers, its crop, both or none.
-enum MarkContent: String, CaseIterable, Identifiable {
-    /// Text always; the crop only when what you marked looks visual.
-    case automatic, text, image, both, none
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .automatic: L10n.t("Automatic")
-        case .text: L10n.t("Text")
-        case .image: L10n.t("Crop")
-        case .both: L10n.t("Both")
-        case .none: L10n.t("None")
-        }
-    }
-}
+// The settings' options live in the core (AkiSidebar/SettingsOptions.swift); here only
+// what needs AppKit.
 
-/// What marking does under the pointer: outline the element there (a click marks
-/// it), or nothing, like the Mac's ⌘⇧4 (drag an area, click a point).
-enum MarkMode: String, CaseIterable, Identifiable {
-    case elements, picture
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .elements: L10n.t("Elements")
-        case .picture: L10n.t("Just a picture")
-        }
-    }
-}
-
-enum SidebarVisibility: String, CaseIterable, Identifiable {
-    /// Always open.
-    case alwaysShow
-    /// A thin pill that opens when the pointer reaches it.
-    case onHover
-    case hidden
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .alwaysShow: L10n.t("Always")
-        case .onHover: L10n.t("On hover")
-        case .hidden: L10n.t("Hidden")
-        }
-    }
-}
-
-/// The sidebar's outline: a card with four round corners, floating a little off
-/// the edge (Aki's), or Codenotch's flares hugging the edge.
-enum BarShape: String, CaseIterable, Identifiable {
-    case card, flares
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .card: L10n.t("4 corners")
-        case .flares: L10n.t("Flares")
-        }
-    }
-}
-
-/// Light or dark: following the Mac, or fixed.
-enum AppTheme: String, CaseIterable, Identifiable {
-    case system, light, dark
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .system: L10n.t("Automatic")
-        case .light: L10n.t("Light")
-        case .dark: L10n.t("Dark")
-        }
-    }
-}
-
-/// The colour that marks things: Aki's red, the Mac's accent, or one of the system's.
-enum AccentChoice: String, CaseIterable, Identifiable {
-    case aki, system, blue, purple, pink, red, orange, yellow, green, graphite
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .aki: "Aki"
-        case .system: L10n.t("Mac's accent")
-        default: L10n.t(rawValue.capitalized)
-        }
-    }
+extension AccentChoice {
     /// The swatch (for .system, the Mac's current accent).
     var color: Color {
         switch self {
@@ -147,16 +30,7 @@ enum AccentChoice: String, CaseIterable, Identifiable {
     }
 }
 
-enum SurfaceStyle: String, CaseIterable, Identifiable {
-    case glass, darkGlass, solid
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .glass: L10n.t("Glass")
-        case .darkGlass: L10n.t("Dark glass")
-        case .solid: L10n.t("Solid")
-        }
-    }
+extension SurfaceStyle {
     /// Liquid Glass needs macOS 26; below that, and with Reduce Transparency, it's solid.
     var effective: SurfaceStyle {
         if #available(macOS 26.0, *), !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
@@ -166,107 +40,14 @@ enum SurfaceStyle: String, CaseIterable, Identifiable {
     }
 }
 
-enum AppPresence: String, CaseIterable, Identifiable {
-    case dock, menuBar, hidden
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .dock: L10n.t("Dock")
-        case .menuBar: L10n.t("Menu bar")
-        case .hidden: L10n.t("Neither")
-        }
-    }
+extension AppPresence {
     var activationPolicy: NSApplication.ActivationPolicy { self == .dock ? .regular : .accessory }
     var wantsStatusItem: Bool { self == .menuBar }
 }
 
-enum RingMode: String, CaseIterable, Identifiable {
-    /// One ring per terminal, with its name under it.
-    case terminals
-    /// One ring per agent (Claude, Codex).
-    case agents
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .terminals: L10n.t("Terminals")
-        case .agents: L10n.t("Agents")
-        }
-    }
-}
-
-enum CardDetail: String, CaseIterable, Identifiable {
-    /// Just the terminals.
-    case compact
-    /// Terminals, today's numbers and the 30-day chart.
-    case full
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .compact: L10n.t("Terminals only")
-        case .full: L10n.t("Terminals and stats")
-        }
-    }
-}
-
-/// The sidebar's rings: sessions and limits, only the limits (like a usage meter), or only sessions.
-enum SidebarContent: String, CaseIterable, Identifiable {
-    case both, limits, sessions
-    var id: String { rawValue }
-    var showsSessions: Bool { self != .limits }
-    var title: String {
-        switch self {
-        case .both: L10n.t("My week and pointing")
-        case .limits: L10n.t("Only my week")
-        case .sessions: L10n.t("Only pointing")
-        }
-    }
-    var detail: String {
-        switch self {
-        case .both: L10n.t("Everything: your limits at the edge of the screen, and marking things for your agents.")
-        case .limits: L10n.t("Just how much of the week's limit you've used, and what today cost. No permissions needed.")
-        case .sessions: L10n.t("Mark anything on screen and send it to your agent's terminal.")
-        }
-    }
-    var symbols: [String] {
-        switch self {
-        case .both: ["gauge.with.dots.needle.50percent", "scope"]
-        case .limits: ["gauge.with.dots.needle.50percent"]
-        case .sessions: ["scope"]
-        }
-    }
-}
 
 
 
-/// What a limits ring (or the line under it) shows: a share used, or the time
-/// left until a window renews (those only fit under the ring).
-enum UsageMetric: String, CaseIterable, Identifiable {
-    case week, today, fiveHour, month, fiveHourLeft, weekLeft, none
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .week: L10n.t("Week")
-        case .today: L10n.t("Pace")
-        case .fiveHour: L10n.t("5-hour session")
-        case .month: L10n.t("Month")
-        case .fiveHourLeft: L10n.t("Time left in the 5-hour session")
-        case .weekLeft: L10n.t("Time until the week renews")
-        case .none: L10n.t("Just what the ring shows")
-        }
-    }
-    /// The short name under the ring.
-    var short: String {
-        switch self {
-        case .week, .weekLeft: L10n.t("week").uppercased()
-        case .today: L10n.t("pace").uppercased()
-        case .fiveHour, .fiveHourLeft: "5H"
-        case .month: L10n.t("month").uppercased()
-        case .none: ""
-        }
-    }
-    /// A share, so it can fill the ring (the times only go under it).
-    var isShare: Bool { [.week, .today, .fiveHour, .month].contains(self) }
-}
 
 extension Preferences {
     /// What `agent`'s ring shows in big, and the line under it.

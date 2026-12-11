@@ -17,6 +17,17 @@ public struct AgentSession: Identifiable, Equatable, Sendable {
     public var pendingComments: [String] = []
 
     public var name: String { URL(filePath: worktree).lastPathComponent }
+
+    public init(worktree: String, branch: String? = nil, agents: [Agent], listening: Bool = false, working: Bool = false,
+                pending: Int = 0, pendingComments: [String] = []) {
+        self.worktree = worktree
+        self.branch = branch
+        self.agents = agents
+        self.listening = listening
+        self.working = working
+        self.pending = pending
+        self.pendingComments = pendingComments
+    }
 }
 
 /// Finds running agents (`claude`, `codex`) and groups them by worktree.
@@ -609,5 +620,24 @@ extension AgentSession.Agent {
         case .opencode: "opencode"
         case .cursor: "Cursor Agent"
         }
+    }
+}
+
+extension AgentTerminal {
+    /// The app it runs in, when the core knows it (an Orca tab); a system's shell may know more.
+    public var hostApp: String? { orcaHandle != nil ? "Orca" : nil }
+}
+
+extension AgentTerminal {
+    /// A made-up session (tests, and `aki sidebar`'s fixture mode for screenshots).
+    public static func sample(id: String, agent: AgentSession.Agent = .claude, name: String, worktree: String,
+                              branch: String? = nil, state: State = .idle, lastMessage: String? = nil,
+                              pendingComments: [String] = [], undelivered: Int = 0, updatedAt: Date? = nil,
+                              inOrca: Bool = true) -> AgentTerminal {
+        AgentTerminal(
+            id: id, agent: agent, pid: 0, name: name, named: true, worktree: worktree, branch: branch, state: state,
+            lastMessage: lastMessage, pending: pendingComments.count, pendingComments: pendingComments,
+            pendingIDs: pendingComments.indices.map { "aki_sample_\(id)_\($0)" }, updatedAt: updatedAt,
+            undelivered: undelivered, orcaHandle: inOrca ? "sample" : nil)
     }
 }

@@ -12,6 +12,10 @@ public enum SessionHistory {
         public var title: String?
         public var cwd: String
         public var updated: Date
+
+        public init(id: String, agent: AgentSession.Agent, title: String?, cwd: String, updated: Date) {
+            (self.id, self.agent, self.title, self.cwd, self.updated) = (id, agent, title, cwd, updated)
+        }
     }
 
     /// Each file's entry, kept while the file doesn't change.

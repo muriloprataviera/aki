@@ -92,6 +92,24 @@ public enum OrcaDelivery {
         }?["handle"] as? String
     }
 
+    /// A new Orca tab in `folder` running `command`, brought forward. False without Orca
+    /// or when Orca doesn't know that folder.
+    public static func createTerminal(in folder: String, title: String?, command: String) -> Bool {
+        guard let cli else { return false }
+        var arguments = ["terminal", "create", "--worktree", "path:" + Worktree.root(of: folder), "--command", command, "--focus", "--json"]
+        if let title, !title.isEmpty { arguments += ["--title", title] }
+        guard let data = Command.output(cli, arguments, timeout: 10),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], json["error"] == nil
+        else { return false }
+        return true
+    }
+
+    /// Brings the session's Orca tab up (a double click on its ring). False when it has none.
+    public static func show(_ terminal: AgentTerminal) -> Bool {
+        guard let cli, let handle = tab(for: terminal, cli: cli) else { return false }
+        return Command.output(cli, ["terminal", "switch", "--terminal", handle, "--json"], timeout: 5) != nil
+    }
+
     /// Types the session's prompt (plus Enter) into its Orca tab. Something already
     /// written in its input box: ours goes after a blank line and both are sent together.
     /// False when the tab isn't found or Orca refuses.

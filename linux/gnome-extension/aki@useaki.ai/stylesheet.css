@@ -11,9 +11,9 @@
 .aki-rubber { border: 1.5px dashed #FF3B1F; background-color: rgba(255, 59, 31, 0.10); border-radius: 3px; }
 
 .aki-pin {
-  min-width: 24px; min-height: 24px; border-radius: 12px; color: #141414;
-  font-size: 12px; font-weight: 800; text-align: center; padding: 3px 0 0 0;
-  border: 2px solid #141414;
+  min-width: 22px; min-height: 22px; border-radius: 13px; color: #FFFFFF;
+  font-size: 12px; font-weight: 800; text-align: center; padding: 2px 0 0 0;
+  border: 2px solid #FFFFFF; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 
 .aki-card {
@@ -23,7 +23,7 @@
 .aki-card-head { color: rgba(243, 239, 230, 0.75); font-size: 11px; }
 .aki-entry {
   background-color: rgba(255, 255, 255, 0.06); color: #F3EFE6; border: none; border-radius: 9px;
-  padding: 8px 10px; font-size: 13px; min-height: 40px; caret-color: #FF3B1F;
+  padding: 12px; font-size: 15px; min-height: 84px; caret-color: #FF3B1F;
   selected-color: #141414; selection-background-color: #F3EFE6;
 }
 .aki-entry:focus { border: none; box-shadow: none; }

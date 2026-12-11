@@ -33,7 +33,8 @@ Aki is a **shared core plus one shell per system**. The core knows nothing of sc
 |---|---|---|---|
 | `AkiCore` | Everything without UI: the store, the local HTTP server and API, the client the CLI and MCP use, finding agent sessions, usage and limits. Testable. | every system | `CZstd`; swift-crypto on Linux |
 | `AkiText` | Aki's words in its 8 languages (`L10n`), shared by every shell; `aki strings` hands a language's table to a shell that isn't Swift. | every system | — |
-| `AkiCLI` | The `aki` command (list, wait, show, done, mcp, serve…) and the MCP server, the same everywhere; plus what a shell in another language asks for (`terminals --watch`, `mark-save --deliver`, `strings`). | every system | `AkiCore`, `AkiText` |
+| `AkiSidebar` | The sidebar, History and Settings as data: where every ring, corner, button and card goes (`SidebarLayout`, `SidebarComposer` → `SidebarScene`), what the pointer does (`SidebarSession`), the preferences, History's rows and Settings' items. A shell only paints the scene and sends back the pointer. | every system | `AkiCore`, `AkiText` |
+| `AkiCLI` | The `aki` command (list, wait, show, done, mcp, serve…) and the MCP server, the same everywhere; plus what a shell in another language asks for (`terminals --watch`, `mark-save --deliver`, `strings`, and `sidebar`, `history`, `settings`: the hosts that run `AkiSidebar` for it). | every system | `AkiCore`, `AkiText`, `AkiSidebar` |
 | `AkiChecks` | The checks, as an executable (`swift run AkiChecks`): no Xcode needed. | every system | `AkiCore`, `AkiCLI` |
 | `Aki` | The Mac app *and* the Mac's `aki` binary (`main.swift` runs the app, or hands the arguments to `AkiCLI` plus the Mac-only commands). | macOS | `AkiCore`, `AkiCLI`, Sparkle |
 | `AkiLinux` | Linux's `aki` binary (the shared command). | Linux | `AkiCore`, `AkiCLI` |
@@ -62,11 +63,13 @@ On GNOME (Wayland) an app can't stay on top at a screen edge, take a picture of 
 | `extension.js` | the shortcut (⇧Super+A), wiring, test hooks (only with `AKI_SHELL_TEST=1`) | — |
 | `aki.js` | finds `aki`, runs it, starts `aki serve --with-parent` | `strings`, `serve` |
 | `marking.js` | the layer over the screen: points, areas, the card, the queue, crops | `terminals --json`, `mark-save --deliver` |
-| `sidebar.js` | the sidebar at the bottom (the Mac's `SidebarLayout`, card shape) and a session's card | `terminals --watch` (one process, a line per change) |
+| `sidebar.js` | paints the scene `aki sidebar` sends (every edge, rings, corners, buttons, cards) and sends it the pointer, a line each way | `sidebar` (one process for as long as the bar lives) |
+| `history.js`, `settings.js` | History's and Settings' windows (GTK), drawn from what the core lists | `history`, `settings` |
+| `ui.js` | the small pieces those windows share | — |
 | `indicator.js` | Aki's pin in the top bar | — |
 | `glyphs.js` | the agents' marks, made from the Mac's by `scripts/linux-glyphs.py` | — |
 
-The core writes each mark exactly as the Mac app does (`Delivery/MarkSave.swift`) and types it into the session's Orca tab (`Delivery/OrcaDelivery.swift`, which the Mac app uses too). `scripts/install-linux.sh` installs it; `scripts/linux-preview.sh` shows it in a GNOME of its own, in a window, without logging out.
+The core writes each mark exactly as the Mac app does (`Delivery/MarkSave.swift`) and types it into the session's Orca tab (`Delivery/OrcaDelivery.swift`, which the Mac app uses too). One process sends at a time: the bar's (`aki sidebar` holds `~/.aki/bar.lock`); History and Settings leave their requests in `~/.aki/outbox` for it (`AkiCLI/SendMailbox.swift`), and each session's sending is locked (`~/.aki/locks`), so a mark is never typed twice. `scripts/install-linux.sh` installs it; `scripts/linux-preview.sh` shows it in a GNOME of its own, in a window, without logging out.
 
 ### Bringing Aki to a new system
 
@@ -90,7 +93,8 @@ Sources/
     Sessions/              AgentSessions (claude/codex processes → sessions), ClaudeSessions, ClaudeStatus, Worktree
     Delivery/              MarkSave (a shell's marks, saved as the Mac saves them), OrcaDelivery (typing into Orca)
     Platform/              Kernel (processes), Files (identity, Trash): what differs per system
-  AkiCLI/                  the aki command (CLI.swift) and the MCP server, shared by every system
+  AkiSidebar/              the sidebar, History and Settings as data (layout, scene, pointer, preferences), for every shell
+  AkiCLI/                  the aki command (CLI.swift), the MCP server, and the hosts a shell in another language runs (SidebarHost, HistoryHost, SettingsHost, SendMailbox)
   AkiText/                 Aki's words in 8 languages (L10n), for every shell
   AkiLinux/                Linux's aki binary
   Aki/                     the Mac app

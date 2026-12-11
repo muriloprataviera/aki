@@ -83,6 +83,17 @@ public final class TokenLedger: @unchecked Sendable {
         self.codexRoot = codexRoot
     }
 
+    /// What's saved, read again, writing nothing: for a window beside the bar, whose ledger is
+    /// the one that reads the logs and writes the file.
+    public func reloadSaved() {
+        lock.lock()
+        defer { lock.unlock() }
+        loaded = true
+        if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(State.self, from: data) {
+            state = saved
+        }
+    }
+
     /// Reads what the logs gained since the last pass. True when something changed.
     @discardableResult
     public func update(now: Date = Date()) -> Bool {

@@ -1,4 +1,5 @@
 import AkiCore
+import AkiSidebar
 import AkiText
 import Foundation
 
@@ -78,6 +79,11 @@ public enum CLI {
 
     private static func run(_ invocation: Invocation) async throws {
         let arguments = invocation.arguments
+        // The language chosen in Settings (else the system's), for every text it prints.
+        let domain = ProcessInfo.processInfo.environment["AKI_PREFS_DOMAIN"] ?? "ai.useaki.Aki"
+        if let chosen = UserDefaults(suiteName: domain)?.string(forKey: "appLanguage"), let language = AppLanguage(rawValue: chosen) {
+            L10n.language = language
+        }
         switch arguments.first {
         case "list":
             let client = makeClient()
@@ -182,10 +188,13 @@ public enum CLI {
                 var last = ""
                 repeat {
                     let pending = await store.list(.init(status: "pending")).annotations
-                    let terminals = AgentSessions.terminals(pending: pending)
+                    // (A test's own sessions under AKI_SIDEBAR_FIXTURE: none of this computer's.)
+                    let terminals = HistoryHost.terminals(pending: pending)
                     // Marks held while their agent asked you something: they go once it stops.
-                    if arguments.contains("--watch"), pending.contains(where: { $0["delivery_held"] == .bool(true) }) {
-                        _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: selfCommand)
+                    if arguments.contains("--watch"), !HistoryHost.fixture, pending.contains(where: { $0["delivery_held"] == .bool(true) }) {
+                        let auto = SidebarPreferences.load(from: UserDefaults(suiteName: ProcessInfo.processInfo.environment["AKI_PREFS_DOMAIN"]
+                            ?? SidebarPreferences.domain)).autoDeliver
+                        _ = await MarkSave.deliverHeld(store: store, terminals: terminals, aki: selfCommand, auto: auto)
                     }
                     let line = json(.array(terminals.map(terminalJSON)))
                     if line != last {
@@ -218,6 +227,16 @@ public enum CLI {
                 print("\(entry.agent.rawValue.padding(toLength: 7, withPad: " ", startingAt: 0)) \(when)  \(entry.title ?? "—")  ·  \(URL(filePath: entry.cwd).lastPathComponent)")
             }
             print("\(entries.count) conversations in 7 days (\(String(format: "%.2f", Date().timeIntervalSince(started))) s)")
+
+        case "settings":
+            await SettingsHost.run(Array(arguments.dropFirst()))
+
+        case "history":
+            await HistoryHost.run(Array(arguments.dropFirst()))
+
+        case "sidebar":
+            // The bar for a shell that isn't Swift: pointer in, what to draw out (SidebarHost).
+            await SidebarHost.run()
 
         case "limits":
             // For a shell that isn't Swift (Linux's GNOME extension): one ring per AI account, as
@@ -294,10 +313,11 @@ public enum CLI {
             let store = AnnotationStore(directory: AkiHome.default.url)
             var result = MarkSave.Result()
             if !requests.isEmpty {
-                result = await MarkSave.save(requests, terminals: AgentSessions.terminals(), store: store)
+                result = await MarkSave.save(requests, terminals: HistoryHost.terminals(), store: store)
             }
             var delivery = MarkSave.Delivery()
-            if arguments.contains("--deliver"), !result.sessions.isEmpty {
+            // (A test types into no terminal.)
+            if arguments.contains("--deliver"), !HistoryHost.fixture, !result.sessions.isEmpty {
                 delivery = await MarkSave.deliver(to: result.sessions, store: store, aki: selfCommand)
             }
             print(json(.object([
@@ -348,7 +368,7 @@ extension String {
 
 /// How an agent's terminal calls this very command: `aki` when that's what its PATH
 /// finds, else this binary's own path (quoted), as the Mac app does.
-private var selfCommand: String {
+var selfCommand: String {
     #if os(Linux)
     let me = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe")) ?? CommandLine.arguments[0]
     #else
