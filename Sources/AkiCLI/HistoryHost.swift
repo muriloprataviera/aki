@@ -129,8 +129,11 @@ enum HistoryHost {
                 print("dry-run deliver \(target)")
                 return
             }
-            // The bar's courier sends them after its wait (and its button counts down).
-            if SendMailbox.barRunning(), SendMailbox.post(.init(later: [target])) { return }
+            // The bar's courier sends them after its wait (and its button counts down); with
+            // sending by itself off, at once (asked by hand, they go all the same).
+            let domain = ProcessInfo.processInfo.environment["AKI_PREFS_DOMAIN"] ?? SidebarPreferences.domain
+            let auto = SidebarPreferences.load(from: UserDefaults(suiteName: domain)).autoDeliver
+            if SendMailbox.barRunning(), SendMailbox.post(auto ? .init(later: [target]) : .init(now: [target])) { return }
             try? await Task.sleep(for: .seconds(3))
             _ = await MarkSave.deliver(to: [terminal.id], store: store, aki: selfCommand)
         case "resend":

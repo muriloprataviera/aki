@@ -160,7 +160,7 @@ public enum MarkSave {
             // (`retryFailed`: the card's send button tries again one whose typing broke off
             // before — you know whether it's in the box; nothing else ever repeats it.)
             let candidates = pending.filter { $0["session_id"]?.string == id && (all || ($0["delivered_at"]?.string == nil
-                && $0["read_at"]?.string == nil && (retryFailed || $0["delivery_failed"] != .bool(true)))) }
+                && $0["read_at"]?.string == nil && (retryFailed || ($0["delivery_failed"] != .bool(true) && $0["delivery_typing"] != .bool(true))))) }
             // (`only`: just these marks — the held ones allowed to go — read again under the lock.)
             let open = only.map { only in candidates.filter { only.contains($0.id) } } ?? candidates
             let ids = open.map(\.id)
@@ -176,8 +176,8 @@ public enum MarkSave {
                 if byHand { fields["delivery_by_hand"] = .bool(true) }
                 // (Asked for again by hand, it starts over; the automatic tries keep it.)
                 if all || byHand || mark["delivery_held_at"]?.string == nil { fields["delivery_held_at"] = heldAt }
-                if all { fields.merge(["delivered_at": .null, "read_at": .null, "delivery_failed": .null]) { _, new in new } }
-                if retryFailed { fields["delivery_failed"] = .null }
+                if all { fields.merge(["delivered_at": .null, "read_at": .null, "delivery_failed": .null, "delivery_typing": .null]) { _, new in new } }
+                if retryFailed { fields["delivery_failed"] = .null; fields["delivery_typing"] = .null }
                 return fields
             }
             if terminal.state == .waiting {
@@ -188,23 +188,33 @@ public enum MarkSave {
             // The request names exactly the marks read under the lock (the ones recorded
             // as delivered below), whatever the session looked like before it.
             let going = open
-            switch OrcaDelivery.attempt(to: with(going, of: terminal), aki: aki) {
+            // Being typed: if Aki stops midway (the screen locks), it's never typed again by
+            // itself — some of it may be in the box (as a typing that broke off).
+            for mark in ids { _ = try? await store.update(mark, with: ["delivery_typing": .bool(true)]) }
+            let outcome = OrcaDelivery.attempt(to: with(going, of: terminal), aki: aki)
+            switch outcome {
             case .sent: break
             case .notFound:
                 // Nothing typed (no Orca, no tab yet): tried again with the held ones.
-                for mark in open { _ = try? await store.update(mark.id, with: hold(mark)) }
+                for mark in open {
+                    var fields = hold(mark)
+                    fields["delivery_typing"] = .null
+                    _ = try? await store.update(mark.id, with: fields)
+                }
                 result.failed.append(id)
                 continue
             case .failed:
                 // Some of it may be in the box already: not repeated by itself.
-                for mark in ids { _ = try? await store.update(mark, with: ["delivery_held": .null, "delivery_failed": .bool(true)]) }
+                for mark in ids {
+                    _ = try? await store.update(mark, with: ["delivery_held": .null, "delivery_failed": .bool(true), "delivery_typing": .null])
+                }
                 result.failed.append(id)
                 continue
             }
             let now = ISO8601DateFormatter().string(from: Date())
             for mark in ids {
                 _ = try? await store.update(mark, with: ["delivered_at": .string(now), "delivery_held": .null, "delivery_held_at": .null,
-                                                         "delivery_by_hand": .null])
+                                                         "delivery_by_hand": .null, "delivery_typing": .null])
             }
             result.reached.append(id)
         }

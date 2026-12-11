@@ -106,6 +106,14 @@ export default class AkiExtension extends Extension {
         }
     }
 
+    /** Settings, if open, closes too (and with it its `aki settings`). */
+    _quitSettings() {
+        for (const w of global.get_window_actors().map(a => a.meta_window)) {
+            if (w.get_gtk_application_id?.() === 'ai.useaki.Aki.Settings')
+                w.delete(global.get_current_time());
+        }
+    }
+
     _openHistory(id, toggle = false) {
         const aki = this._aki.path;
         if (!aki) {
@@ -180,6 +188,7 @@ export default class AkiExtension extends Extension {
         if (!this._settings)
             return;  // (quit before: nothing was started)
         this._quitHistory();
+        this._quitSettings();
         global.display.disconnect(this._windowCreated);
         Main.wm.removeKeybinding('mark');
         Main.wm.removeKeybinding('history');
@@ -207,6 +216,7 @@ export default class AkiExtension extends Extension {
     _quitForNow() {
         quitUntilLogin = true;
         this._quitHistory();
+        this._quitSettings();
         Main.wm.removeKeybinding('mark');
         Main.wm.removeKeybinding('history');
         this._indicator?.destroy();
