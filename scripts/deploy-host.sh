@@ -23,10 +23,26 @@ for v in $( { grep -o 'aki-updates.vercel.app/[0-9][^/"]*/' updates/appcast.xml 
     || echo "warning: couldn't fetch v$v from GitHub; its download will be missing" >&2
 done
 cp updates/appcast.xml "$host/appcast.xml"
+# The Linux package (updates/linux.txt: "<id> <sha256>", written by publish-linux.sh), from
+# dist/linux or, when this computer doesn't have it, from the linux-builds GitHub Release.
+if [ -f updates/linux.txt ]; then
+  read -r lid lsha < updates/linux.txt
+  lname="Aki-$lid-linux-x86_64.tar.gz"
+  mkdir -p "$host/linux/$lid"
+  if [ -f "dist/linux/$lid/$lname" ]; then cp "dist/linux/$lid/$lname" "$host/linux/$lid/"
+  else gh release download linux-builds --repo muriloprataviera/aki --dir "$host/linux/$lid" --pattern "$lname" \
+    || echo "warning: couldn't fetch the Linux package $lid; its download will be missing" >&2; fi
+  sum=$( (command -v sha256sum >/dev/null && sha256sum "$host/linux/$lid/$lname" || shasum -a 256 "$host/linux/$lid/$lname") | cut -d' ' -f1)
+  [ "$sum" = "$lsha" ] \
+    || { echo "the Linux package $lid doesn't match its SHA-256 in updates/linux.txt" >&2; exit 1; }
+  cp updates/linux.txt "$host/linux.txt"
+fi
 # One-line install: curl -fsSL https://aki-updates.vercel.app/aki-install.sh | sh
 # (/install and /install.sh stay as older names). The script and /Aki.dmg go through
 # api/dl.js, which tells the maker on Telegram that someone downloaded (no IP), then serves the file.
 mkdir -p "$host/script" && cp scripts/get-aki.sh "$host/script/aki-install.sh"
+# Linux: curl -fsSL https://aki-updates.vercel.app/linux | sh (through api/dl.js too).
+[ -f updates/linux.txt ] && sed -e "s/@ID@/$lid/" -e "s/@SHA256@/$lsha/" scripts/get-aki-linux.sh > "$host/script/aki-install-linux.sh"
 cp -R updates/api "$host/api"
 [ -f updates/latest.txt ] && cp updates/latest.txt "$host/latest.txt"
 # How the host serves things: /Aki.dmg and the installer go through api/dl.js (newest stable
@@ -40,10 +56,11 @@ cat > "$host/vercel.json" <<JSON
   "rewrites": [
     { "source": "/Aki.dmg", "destination": "/api/dl?kind=dmg" },
     { "source": "/(aki-install.sh|install|install.sh)", "destination": "/api/dl?kind=script" },
+    { "source": "/linux", "destination": "/api/dl?kind=linux" },
     { "source": "/eu", "destination": "/api/dl?kind=me" },
     { "source": "/ping", "destination": "/api/dl?kind=ping" }
   ],
-  "functions": { "api/dl.js": { "includeFiles": "{script/aki-install.sh,latest.txt,appcast.xml}" } },
+  "functions": { "api/dl.js": { "includeFiles": "{script/aki-install.sh,script/aki-install-linux.sh,latest.txt,linux.txt,appcast.xml}" } },
   "headers": [
     { "source": "/(.*)", "headers": [
       { "key": "X-Content-Type-Options", "value": "nosniff" },
