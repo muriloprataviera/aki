@@ -21,6 +21,10 @@ gnome=$(gnome-shell --version 2>/dev/null | sed -n 's/[^0-9]*\([0-9][0-9]*\).*/\
 for c in curl tar sha256sum gsettings glib-compile-schemas python3; do
   command -v "$c" >/dev/null 2>&1 || fail "Aki's installer needs $c."
 done
+# The aki command carries Swift's libraries; from the system it needs libcurl (on Ubuntu's desktop already).
+if ! ldconfig -p 2>/dev/null | grep -q 'libcurl\.so\.4'; then
+  fail "Aki needs libcurl first: sudo apt install libcurl4t64   (then run this again)"
+fi
 if [ "${XDG_SESSION_TYPE:-}" = x11 ]; then
   say "Note: this session is on X11. Aki is made for GNOME on Wayland (Ubuntu's default)."
 fi
