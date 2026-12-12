@@ -11,13 +11,17 @@ uuid=aki@useaki.ai
 install -Dm755 "$src/aki" "$HOME/.local/bin/aki"
 
 ext="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid"
-fresh=1; [ -d "$ext" ] && fresh=0
 rm -rf "$ext"
 mkdir -p "$ext"
 cp -r "$src/$uuid/." "$ext/"
 glib-compile-schemas "$ext/schemas"
 
-# On at the next login (GNOME keeps the list; nothing else in it changes).
+# On at the next login (GNOME keeps the lists; nothing else in them changes). Installing again
+# turns Aki back on even if it was turned off in Extensions: the off list wins over the on list.
+disabled=$(gsettings get org.gnome.shell disabled-extensions)
+if [[ "$disabled" == *"'$uuid'"* ]]; then
+    gsettings set org.gnome.shell disabled-extensions "$(python3 -c 'import ast,sys; l=ast.literal_eval(sys.argv[1].replace("@as ","")); print([x for x in l if x!=sys.argv[2]])' "$disabled" "$uuid")"
+fi
 enabled=$(gsettings get org.gnome.shell enabled-extensions)
 if [[ "$enabled" != *"'$uuid'"* ]]; then
     gsettings set org.gnome.shell enabled-extensions "$(python3 -c 'import ast,sys; l=ast.literal_eval(sys.argv[1].replace("@as ","")); l.append(sys.argv[2]); print(l)' "$enabled" "$uuid")"
@@ -27,7 +31,7 @@ echo "aki: $HOME/.local/bin/aki ($("$HOME/.local/bin/aki" --version))"
 echo "GNOME extension: $ext"
 # GNOME on Wayland reads an extension's files once per login: a new one, or new files
 # for one already running, take effect after logging out and back in.
-if [ "$fresh" = 1 ] && gnome-extensions info "$uuid" >/dev/null 2>&1; then
+if gnome-extensions info "$uuid" >/dev/null 2>&1; then
     gnome-extensions enable "$uuid" 2>/dev/null || true
 fi
 echo "Log out and back in once so GNOME loads it; then press Shift+Super+A."
