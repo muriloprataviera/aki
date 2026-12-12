@@ -40,6 +40,9 @@ const STATES = {
 /** Marks committed and not sent yet: one queue for the whole GNOME session, so a send
  * in flight or a screen lock (GNOME turns the extension off and on) never loses one. */
 const queue = [];
+// Each screen picture's number, kept across the extension turning off and on (the lock
+// screen): the queue outlives a Marking, so a new one never reuses an old picture's number.
+let grabs = 0;
 
 export class Marking {
     constructor(aki, settings) {
@@ -102,7 +105,7 @@ export class Marking {
                 return;
             }
             this._grab = grab;
-            this._grabId = (this._grabId ?? 0) + 1;
+            this._grabId = ++grabs;
             this._windows = windowsNow();
             this._build();
             this._loadTerminals();
