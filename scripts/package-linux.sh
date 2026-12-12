@@ -8,7 +8,8 @@
 # computer: scripts/publish-linux.sh puts it online.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/AkiCore/AkiHome.swift)
+# The version and the code both from HEAD, so the name never claims what isn't inside.
+version=$(git show HEAD:Sources/AkiCore/AkiHome.swift | sed -n 's/.*static let version = "\(.*\)".*/\1/p')
 id="$version-$(git rev-parse --short=7 HEAD)"
 out=dist/linux/$id
 name=Aki-$id-linux-x86_64.tar.gz
@@ -17,7 +18,7 @@ trap 'rm -rf "$work"' EXIT
 
 git archive HEAD | tar -x -C "$work"
 mkdir -p "$work/out/aki"
-docker run --rm -v "$work:/w" -w /w swift:6.1-noble bash -c "
+docker run --rm --platform linux/amd64 -v "$work:/w" -w /w swift:6.1-noble bash -c "
   swift build -c release --product aki --static-swift-stdlib --scratch-path /tmp/build >&2 &&
   cp \"\$(swift build -c release --product aki --static-swift-stdlib --scratch-path /tmp/build --show-bin-path)/aki\" out/aki/aki &&
   chown -R $(id -u):$(id -g) out"
