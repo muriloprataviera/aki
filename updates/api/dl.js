@@ -165,9 +165,11 @@ module.exports = async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     return res.end();
   }
-  res.statusCode = 200;
+  const script = read(kind === 'linux' ? 'script/aki-install-linux.sh' : 'script/aki-install.sh');
+  // Nothing published for it yet: an error curl shows (curl -f), never an empty script that "succeeds".
+  res.statusCode = script ? 200 : 404;
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.setHeader('Content-Disposition', `inline; filename="${kind === 'linux' ? 'aki-install-linux.sh' : 'aki-install.sh'}"`);
   res.setHeader('Cache-Control', 'no-store');
-  res.end(read(kind === 'linux' ? 'script/aki-install-linux.sh' : 'script/aki-install.sh'));
+  res.end(script || 'echo "Aki: this installer is not published yet." >&2; exit 1\n');
 };
