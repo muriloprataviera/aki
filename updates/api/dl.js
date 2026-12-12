@@ -1,5 +1,6 @@
 // The one function on aki-updates.vercel.app. It
-// - hands over the download (/Aki.dmg → newest stable DMG; /aki-install.sh → the installer)
+// - hands over the download (/Aki.dmg → newest stable DMG; /aki-install.sh → the installer;
+//   /linux → the Linux installer)
 //   and tells the maker on Telegram that someone downloaded (state and country from the host,
 //   system, browser, the page they came from — never the IP, never the city);
 // - takes the app's anonymous notices (/ping: installed, updated) and tells the maker too;
@@ -146,14 +147,14 @@ module.exports = async (req, res) => {
   }
   if (req.query.kind === 'ping') return ping(req, res);
 
-  const kind = req.query.kind === 'script' ? 'script' : 'dmg';
-  const latest = read('latest.txt').trim();
+  const kind = ['script', 'linux'].includes(req.query.kind) ? req.query.kind : 'dmg';
+  const latest = kind === 'linux' ? read('linux.txt').split(' ')[0].trim() : read('latest.txt').trim();
   const ua = req.headers['user-agent'] || '';
   // A notice per download — but a place that downloads over and over is told about only now and then.
   if (req.method === 'GET' && !isBot(ua) && allowed(from(req), 'download', 3, 3600e3)) {
     let came = '';
     try { const r = new URL(req.headers.referer || ''); came = plain(r.host + r.pathname, 80); } catch { /* no referer */ }
-    const what = kind === 'dmg' ? '📥 Download do Aki' : '⌨️ Instalação pelo Terminal';
+    const what = kind === 'dmg' ? '📥 Download do Aki' : kind === 'linux' ? '🐧 Instalação no Linux' : '⌨️ Instalação pelo Terminal';
     const me = isMe(req) ? '🧪 Você (teste) · ' : '';
     const lines = [`${me}${what} ${plain(latest, 20)}`, `${place(req)} · ${system(ua)}${browser(ua) ? ' · ' + browser(ua) : ''}`, came && `veio de: ${came}`, when()];
     await notify(req, lines.filter(Boolean).join('\n'));
@@ -164,9 +165,11 @@ module.exports = async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     return res.end();
   }
-  res.statusCode = 200;
+  const script = read(kind === 'linux' ? 'script/aki-install-linux.sh' : 'script/aki-install.sh');
+  // Nothing published for it yet: an error curl shows (curl -f), never an empty script that "succeeds".
+  res.statusCode = script ? 200 : 404;
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  res.setHeader('Content-Disposition', 'inline; filename="aki-install.sh"');
+  res.setHeader('Content-Disposition', `inline; filename="${kind === 'linux' ? 'aki-install-linux.sh' : 'aki-install.sh'}"`);
   res.setHeader('Cache-Control', 'no-store');
-  res.end(read('script/aki-install.sh'));
+  res.end(script || 'echo "Aki: this installer is not published yet." >&2; exit 1\n');
 };
