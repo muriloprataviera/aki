@@ -22,7 +22,9 @@ for c in curl tar sha256sum gsettings glib-compile-schemas python3; do
   command -v "$c" >/dev/null 2>&1 || fail "Aki's installer needs $c."
 done
 # The aki command carries Swift's libraries; from the system it needs libcurl (on Ubuntu's desktop already).
-if ! ldconfig -p 2>/dev/null | grep -q 'libcurl\.so\.4'; then
+# (ldconfig may live outside a user's PATH, in /sbin; if it isn't found at all, don't guess.)
+libs=$( (ldconfig -p || /sbin/ldconfig -p || /usr/sbin/ldconfig -p) 2>/dev/null || true)
+if [ -n "$libs" ] && ! printf '%s' "$libs" | grep -q 'libcurl\.so\.4'; then
   fail "Aki needs libcurl first: sudo apt install libcurl4t64   (then run this again)"
 fi
 if [ "${XDG_SESSION_TYPE:-}" = x11 ]; then

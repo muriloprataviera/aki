@@ -17,15 +17,16 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 git archive HEAD | tar -x -C "$work"
-mkdir -p "$work/out/aki"
-docker run --rm --platform linux/amd64 -v "$work:/w" -w /w swift:6.1-noble bash -c "
-  swift build -c release --product aki --static-swift-stdlib --scratch-path /tmp/build >&2 &&
-  cp \"\$(swift build -c release --product aki --static-swift-stdlib --scratch-path /tmp/build --show-bin-path)/aki\" out/aki/aki &&
-  chown -R $(id -u):$(id -g) out"
-cp -r "$work/linux/gnome-extension/aki@useaki.ai" "$work/linux/install.sh" "$work/out/aki/"
-echo "$id" > "$work/out/aki/VERSION"
-
 mkdir -p "$out"
-tar -C "$work/out" --owner=0 --group=0 -czf "$out/$name" aki
-(cd "$out" && sha256sum "$name" > "$name.sha256")
+# Build, pack and checksum all inside the container (GNU tar and sha256sum there, on any host).
+docker run --rm --platform linux/amd64 -v "$work:/w" -v "$PWD/$out:/out" -w /w swift:6.1-noble bash -c "
+  set -e
+  swift build -c release --product aki --static-swift-stdlib --scratch-path /tmp/build >&2
+  mkdir -p /tmp/pkg/aki
+  cp \"\$(swift build -c release --product aki --static-swift-stdlib --scratch-path /tmp/build --show-bin-path)/aki\" /tmp/pkg/aki/aki
+  cp -r linux/gnome-extension/aki@useaki.ai linux/install.sh /tmp/pkg/aki/
+  echo '$id' > /tmp/pkg/aki/VERSION
+  tar -C /tmp/pkg --owner=0 --group=0 -czf '/out/$name' aki
+  cd /out && sha256sum '$name' > '$name.sha256'
+  chown $(id -u):$(id -g) '/out/$name' '/out/$name.sha256'"
 echo "$out/$name"
