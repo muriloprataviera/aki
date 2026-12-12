@@ -21,8 +21,9 @@ gh release upload linux-builds "$file" --repo muriloprataviera/aki --clobber
 
 echo "$id $sha" > updates/linux.txt
 git add updates/linux.txt
-# Already committed by an earlier try that stopped before the push or the deploy: go on.
-git diff --cached --quiet || git commit -q -m "linux: package $id"
+# Only that file goes in the commit (anything else staged stays out). Already committed by
+# an earlier try that stopped before the push or the deploy: go on.
+git diff --cached --quiet HEAD -- updates/linux.txt || git commit -q -m "linux: package $id" -- updates/linux.txt
 git push origin HEAD
 
 scripts/deploy-host.sh
