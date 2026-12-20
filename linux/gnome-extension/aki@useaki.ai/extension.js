@@ -51,8 +51,20 @@ export default class AkiExtension extends Extension {
         const id = win.get_gtk_application_id?.();
         if (id !== 'ai.useaki.Aki.History' && id !== 'ai.useaki.Aki.Settings')
             return;
-        if (id === 'ai.useaki.Aki.History')
-            win.make_above();
+        // History floats over the others (as on the Mac); Settings too, so asking for one
+        // with the other open brings it in front (the last one asked for is on top).
+        win.make_above();
+        // A window that was starting, shown after another of Aki's windows was asked for
+        // (it was slow to start): the last one asked for stays in front. Only the window
+        // asked for, within 5 s (never one opened later, like History's zoom).
+        const askedAt = this._starting?.get(id);
+        this._starting?.delete(id);
+        if (askedAt && Date.now() - askedAt < 5000 && this._wanted && this._wanted !== id) {
+            const wanted = global.get_window_actors().map(w => w.meta_window)
+                .find(w => w.get_gtk_application_id?.() === this._wanted);
+            if (wanted)
+                Main.activateWindow(wanted);
+        }
         const area = win.get_work_area_for_monitor(Main.layoutManager.primaryIndex);
         const frame = win.get_frame_rect();
         win.move_frame(true, area.x + Math.round((area.width - frame.width) / 2),
@@ -76,15 +88,33 @@ export default class AkiExtension extends Extension {
         this._raiseLater('ai.useaki.Aki.Settings');
     }
 
-    /** A window of Aki's already open, behind others: the shell brings it up (GTK can't on
-     * Wayland without the shell's say-so). */
+    /** Aki's window to the front, whether it was open behind others or is only starting:
+     * the shell brings it up (GTK can't on Wayland without the shell's say-so; left alone,
+     * GNOME only says "is ready"). A window that takes a while to start (Settings, beside
+     * an open History) is looked for again until it shows, for up to 5 s. */
     _raiseLater(appId) {
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
+        this._wanted = appId;
+        // Starting only when none of its windows is open yet (one already open is just
+        // brought up; nothing of it is waited for).
+        const open = global.get_window_actors().some(w => w.meta_window.get_gtk_application_id?.() === appId);
+        this._starting ??= new Map();
+        if (open)
+            this._starting.delete(appId);
+        else
+            this._starting.set(appId, Date.now());
+        if (this._raising)
+            GLib.source_remove(this._raising);
+        let tries = 0;
+        this._raising = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
             const win = global.get_window_actors().map(w => w.meta_window)
                 .find(w => w.get_gtk_application_id?.() === appId);
             if (win)
                 Main.activateWindow(win);
-            return GLib.SOURCE_REMOVE;
+            if (win || ++tries >= 25) {
+                this._raising = 0;
+                return GLib.SOURCE_REMOVE;
+            }
+            return GLib.SOURCE_CONTINUE;
         });
     }
 
@@ -190,6 +220,10 @@ export default class AkiExtension extends Extension {
         this._quitHistory();
         this._quitSettings();
         global.display.disconnect(this._windowCreated);
+        if (this._raising) {
+            GLib.source_remove(this._raising);
+            this._raising = 0;
+        }
         Main.wm.removeKeybinding('mark');
         Main.wm.removeKeybinding('history');
         this._indicator?.destroy();
