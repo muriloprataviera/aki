@@ -69,7 +69,7 @@ On GNOME (Wayland) an app can't stay on top at a screen edge, take a picture of 
 | `indicator.js` | Aki's pin in the top bar | — |
 | `glyphs.js` | the agents' marks, made from the Mac's by `scripts/linux-glyphs.py` | — |
 
-The core writes each mark exactly as the Mac app does (`Delivery/MarkSave.swift`) and types it into the session's Orca tab (`Delivery/OrcaDelivery.swift`, which the Mac app uses too). One process sends at a time: the bar's (`aki sidebar` holds `~/.aki/bar.lock`); History and Settings leave their requests in `~/.aki/outbox` for it (`AkiCLI/SendMailbox.swift`), and each session's sending is locked (`~/.aki/locks`), so a mark is never typed twice. `scripts/install-linux.sh` installs it; `scripts/linux-preview.sh` shows it in a GNOME of its own, in a window, without logging out.
+The core writes each mark exactly as the Mac app does (`Delivery/MarkSave.swift`) and types it into the session's Orca tab (`Delivery/OrcaDelivery.swift`, which the Mac app uses too). One process sends at a time: the bar's (`aki sidebar` holds `~/.aki/bar.lock`); History and Settings leave their requests in `~/.aki/outbox` for it (`AkiCLI/SendMailbox.swift`), and each session's sending is locked (`~/.aki/locks`), so a mark is never typed twice. `scripts/install-linux.sh` installs it from source; people without Swift get the package `scripts/package-linux.sh` builds (the aki command with Swift's libraries inside, built on Ubuntu 24.04, plus the extension and `linux/install.sh`), which `scripts/publish-linux.sh` puts on aki-updates for `curl -fsSL https://aki-updates.vercel.app/linux | sh` (`scripts/get-aki-linux.sh`); `scripts/linux-preview.sh` shows it in a GNOME of its own, in a window, without logging out.
 
 ### Bringing Aki to a new system
 
