@@ -54,6 +54,14 @@ export default class AkiExtension extends Extension {
         // History floats over the others (as on the Mac); Settings too, so asking for one
         // with the other open brings it in front (the last one asked for is on top).
         win.make_above();
+        // Shown after another of Aki's windows was asked for (it was slow to start): the
+        // last one asked for stays in front.
+        if (this._wanted && this._wanted !== id) {
+            const wanted = global.get_window_actors().map(w => w.meta_window)
+                .find(w => w.get_gtk_application_id?.() === this._wanted);
+            if (wanted)
+                Main.activateWindow(wanted);
+        }
         const area = win.get_work_area_for_monitor(Main.layoutManager.primaryIndex);
         const frame = win.get_frame_rect();
         win.move_frame(true, area.x + Math.round((area.width - frame.width) / 2),
@@ -82,6 +90,7 @@ export default class AkiExtension extends Extension {
      * GNOME only says "is ready"). A window that takes a while to start (Settings, beside
      * an open History) is looked for again until it shows, for up to 5 s. */
     _raiseLater(appId) {
+        this._wanted = appId;
         if (this._raising)
             GLib.source_remove(this._raising);
         let tries = 0;
