@@ -94,7 +94,14 @@ export default class AkiExtension extends Extension {
      * an open History) is looked for again until it shows, for up to 5 s. */
     _raiseLater(appId) {
         this._wanted = appId;
-        (this._starting ??= new Map()).set(appId, Date.now());
+        // Starting only when none of its windows is open yet (one already open is just
+        // brought up; nothing of it is waited for).
+        const open = global.get_window_actors().some(w => w.meta_window.get_gtk_application_id?.() === appId);
+        this._starting ??= new Map();
+        if (open)
+            this._starting.delete(appId);
+        else
+            this._starting.set(appId, Date.now());
         if (this._raising)
             GLib.source_remove(this._raising);
         let tries = 0;
