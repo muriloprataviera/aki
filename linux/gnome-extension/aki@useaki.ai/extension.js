@@ -54,9 +54,12 @@ export default class AkiExtension extends Extension {
         // History floats over the others (as on the Mac); Settings too, so asking for one
         // with the other open brings it in front (the last one asked for is on top).
         win.make_above();
-        // Shown after another of Aki's windows was asked for (it was slow to start): the
-        // last one asked for stays in front.
-        if (this._wanted && this._wanted !== id) {
+        // A window that was starting, shown after another of Aki's windows was asked for
+        // (it was slow to start): the last one asked for stays in front. Only the window
+        // asked for, within 5 s (never one opened later, like History's zoom).
+        const askedAt = this._starting?.get(id);
+        this._starting?.delete(id);
+        if (askedAt && Date.now() - askedAt < 5000 && this._wanted && this._wanted !== id) {
             const wanted = global.get_window_actors().map(w => w.meta_window)
                 .find(w => w.get_gtk_application_id?.() === this._wanted);
             if (wanted)
@@ -91,6 +94,7 @@ export default class AkiExtension extends Extension {
      * an open History) is looked for again until it shows, for up to 5 s. */
     _raiseLater(appId) {
         this._wanted = appId;
+        (this._starting ??= new Map()).set(appId, Date.now());
         if (this._raising)
             GLib.source_remove(this._raising);
         let tries = 0;
