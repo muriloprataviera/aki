@@ -13,7 +13,7 @@ import PackageDescription
 
 var dependencies: [Package.Dependency] = [
     // swift-crypto (Apache-2.0): CryptoKit's API where there's no CryptoKit (Linux).
-    .package(url: "https://github.com/apple/swift-crypto", "3.0.0"..<"5.0.0"),
+    .package(url: "https://github.com/apple/swift-crypto", "3.0.0"..<"6.0.0"),
 ]
 
 var products: [Product] = []
